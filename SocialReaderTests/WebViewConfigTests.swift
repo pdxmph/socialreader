@@ -135,6 +135,13 @@ struct WebViewConfigTests {
         }
         #expect(view(1).loadKey == view(1.4).loadKey)
     }
+
+    @Test func withZoomAddsVariableToHtmlTagOnly() {
+        let out = ReadingWebView.Coordinator.withZoom("<!doctype html><html lang=\"en\"><body><html></body></html>", 1.3)
+        #expect(out.contains("<html style=\"--zoom:1.30\" lang=\"en\">"))
+        #expect(out.components(separatedBy: "--zoom").count == 2)
+        #expect(ReadingWebView.Coordinator.withZoom("<html>", .nan) == "<html>")
+    }
 }
 
 import ImageIO

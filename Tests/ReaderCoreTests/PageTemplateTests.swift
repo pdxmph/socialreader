@@ -37,7 +37,7 @@ import SocialSpecCore
         #expect(doc.contains("name=\"viewport\""))
         #expect(doc.contains("Content-Security-Policy"))
         #expect(doc.contains("default-src 'none'"))
-        #expect(doc.contains("calc(100% * 1.20)"))
+        #expect(doc.contains("calc(100% * var(--zoom, 1.20))"))
         // base before theme
         let b = doc.range(of: "SocialReader base layout")!.lowerBound
         let t = doc.range(of: "Quiet: ")!.lowerBound
@@ -55,7 +55,7 @@ import SocialSpecCore
 
     @Test func fontScaleIsClampedInDocument() {
         let doc = PageTemplate.document(theme: theme, fontScale: 9, body: "", title: "x")
-        #expect(doc.contains("calc(100% * 1.60)"))
+        #expect(doc.contains("calc(100% * var(--zoom, 1.60))"))
     }
 
     @Test func readingFooterNamesSource() {

@@ -262,7 +262,7 @@ struct ReaderPipelineTests {
     // MARK: sanitizeFailed
 
     func failing(_ routes: [String: StubResponse], extractor: StubExtractor = StubExtractor(result: nil)) -> ReaderPipeline {
-        var s = Sanitizer(); s.simulateFailure = true
+        var s = Sanitizer(); s.failWhen = { _ in true }
         return ReaderPipeline(fetcher: StubFetcher(routes), extractor: extractor, sanitizer: s)
     }
 
@@ -354,7 +354,25 @@ struct ReaderPipelineTests {
 
     // MARK: sanitizer failure fall-through
 
-    @Test func readerSanitizeFailureFallsToFeedContent() async {
+    @Test func readerSanitizeFailureFallsToFeedContentThatSanitizes() async {
+        let ex = StubExtractor(result: ExtractedArticle(title: "E", byline: nil, html: "<p>from-reader</p>"))
+        let item = CachedItem(id: "1", title: "T", url: url, date: nil, summary: nil, contentHTML: "<p>from-feed</p>")
+        let html = StubResponse(body: "<html><body>x</body></html>", contentType: "text/html")
+        var s = Sanitizer(); s.failWhen = { $0.contains("from-reader") }
+        let p = ReaderPipeline(fetcher: StubFetcher([url.absoluteString: html]), extractor: ex, sanitizer: s)
+        let page = await p.read(url, feedItem: item, person: nil)
+        #expect(page.source == .feedContent)
+        #expect(!page.sanitizeFailed)
+        #expect(page.bodyHTML.contains("from-feed"))
+    }
+
+    @Test func nilPubDateKeepsParagraphAfterMatchingH1() async {
+        let pg = await page(md(title: "The Creed", date: nil, body: "# The Creed\n\n*December 2, 2026*\n\nText."))
+        #expect(!pg.bodyHTML.contains("<h1"))
+        #expect(pg.bodyHTML.contains("December 2, 2026"))
+    }
+
+    @Test func bothSanitizeCallsFailingReportsFinalFallback() async {
         let ex = StubExtractor(result: ExtractedArticle(title: "E", byline: nil, html: "<p>e</p>"))
         let item = CachedItem(id: "1", title: "T", url: url, date: nil, summary: nil, contentHTML: "<p>feed</p>")
         let html = StubResponse(body: "<html><body>x</body></html>", contentType: "text/html")

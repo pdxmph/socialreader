@@ -27,7 +27,7 @@ public enum PageTemplate {
         <style>
         \(styleSafe(Theme.baseCSS))
         \(styleSafe(theme.css))
-        html { font-size: calc(100% * \(scale)); }
+        html { font-size: calc(100% * var(--zoom, \(scale))); }
         </style>
         </head>
         <body>

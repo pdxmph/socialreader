@@ -130,19 +130,30 @@ struct ReadingWebView: UIViewRepresentable {
                 return
             }
             expectingInitialLoad = true
-            appliedZoom = nil   // a new document starts at the stylesheet's size
-            webView.loadHTMLString(parent.html, baseURL: parent.baseURL)
+            appliedZoom = parent.zoom   // the new document is loaded at this size (see withZoom)
+            webView.loadHTMLString(Self.withZoom(parent.html, parent.zoom), baseURL: parent.baseURL)
         }
 
-        /// Text size is the root font size, set from the app (page JavaScript stays off; `evaluateJavaScript` is ours).
-        /// It reflows in place, so the page isn't reloaded and the scroll position stays. `pageZoom` was tried first:
-        /// it doesn't shrink the layout width, so text ran off the right edge.
-        private func applyZoom(_ wv: WKWebView) {
-            let z = min(max(parent?.zoom ?? 1, 0.8), 1.6)
-            guard z != appliedZoom else { return }
+        /// The page's own `--zoom` starts at the current size, so the first paint is already right.
+        /// It's added here, after the load key is taken, so it never forces a reload.
+        nonisolated static func withZoom(_ html: String, _ zoom: Double) -> String {
+            guard zoom.isFinite, let r = html.range(of: "<html") else { return html }
+            return html.replacingCharacters(in: r, with: "<html style=\"--zoom:\(zoomValue(zoom))\"")
+        }
+
+        nonisolated static func zoomValue(_ zoom: Double) -> String { String(format: "%.2f", min(max(zoom, 0.8), 1.6)) }
+
+        /// Text size is the root `--zoom`, set from the app (page JavaScript stays off; this script is ours, run in the
+        /// app's own content world). It reflows in place, so the page isn't reloaded. `pageZoom` was tried first:
+        /// it doesn't shrink the layout width, so text ran off the right edge. `then` runs after the script, once layout settles.
+        private func applyZoom(_ wv: WKWebView, then: (() -> Void)? = nil) {
+            guard let z = parent?.zoom, z.isFinite else { then?(); return }
+            if z == appliedZoom { then?(); return }
             appliedZoom = z
-            let pct = String(format: "%.0f", z * 100)
-            wv.evaluateJavaScript("document.documentElement.style.setProperty('font-size','\(pct)%','important')", completionHandler: nil)
+            let js = "document.documentElement.style.setProperty('--zoom','\(Self.zoomValue(z))')"
+            wv.evaluateJavaScript(js, in: nil, in: .defaultClient) { _ in
+                DispatchQueue.main.async { then?() }
+            }
         }
 
         private func rebuild() {
@@ -154,14 +165,36 @@ struct ReadingWebView: UIViewRepresentable {
             build()
         }
 
-        func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-            appliedZoom = nil
-            applyZoom(webView)
-            if let offset = restoreOffset {
-                restoreOffset = nil
-                webView.scrollView.setContentOffset(offset, animated: false)
+        /// Puts the reader back where they were. WebKit drops a native `contentOffset` set before the new document has
+        /// laid out, so the page is asked to scroll itself (the app's own script, once layout has the new height).
+        private static func restore(_ offset: CGPoint, in webView: WKWebView, attempts: Int) {
+            webView.evaluateJavaScript("window.scrollTo(0, \(Int(offset.y))); window.scrollY", in: nil, in: .defaultClient) { result in
+                var landed = false
+                if case .success(let v) = result, let y = (v as? NSNumber)?.doubleValue { landed = abs(y - offset.y) <= 1 }
+                guard !landed, attempts > 0 else { return }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak webView] in
+                    if let webView { restore(offset, in: webView, attempts: attempts - 1) }
+                }
             }
-            parent?.onLoadFinished?()
+        }
+
+        func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+            // The document was loaded at the current zoom; a change made while loading is applied now, and the
+            // reader's place comes back only after that has reflowed.
+            appliedZoom = parent?.zoom
+            let offset = restoreOffset
+            restoreOffset = nil
+            let finish = { [weak self, weak webView] in
+                if let offset, let webView { Self.restore(offset, in: webView, attempts: 20) }
+                self?.parent?.onLoadFinished?()
+            }
+            if let z = parent?.zoom, z.isFinite, offset != nil {
+                // Re-assert and wait one layout pass before restoring.
+                appliedZoom = nil
+                applyZoom(webView, then: finish)
+            } else {
+                finish()
+            }
         }
 
         func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction,

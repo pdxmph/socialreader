@@ -133,6 +133,7 @@ public struct ReaderPipeline: Sendable {
         guard let title, !title.isEmpty, let doc = try? SwiftSoup.parseBodyFragment(html),
               let body = doc.body(), let first = body.children().first(), first.tagName() == "h1",
               normalized((try? first.text()) ?? "") == normalized(title) else { return html }
+        doc.outputSettings().prettyPrint(pretty: false)
         let next = body.children().count > 1 ? body.children().get(1) : nil
         _ = try? first.remove()
         if let date, let p = next, p.tagName() == "p", let text = try? p.text(), sameDay(text, date) {
