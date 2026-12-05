@@ -7,7 +7,7 @@ import SocialSpecCore
 public enum PageTemplate {
     // `data:` for images and fonts: themes may embed data-URI fonts and backgrounds (the validator allows `url(data:`);
     // the sanitizer strips data: images from site content, so pages can't use it.
-    public static let csp = "default-src 'none'; img-src socialreader-img: data:; font-src data:; style-src 'unsafe-inline'"
+    public static let csp = "default-src 'none'; img-src socialreader-img: data:; font-src data:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"
     /// The most posts a person page lists.
     public static let maxPosts = 30
 
@@ -23,6 +23,7 @@ public enum PageTemplate {
         <meta name="viewport" content="width=device-width, initial-scale=1">
         <meta name="color-scheme" content="light dark">
         <meta http-equiv="Content-Security-Policy" content="\(csp)">
+        <meta http-equiv="x-dns-prefetch-control" content="off">
         <title>\(esc(title))</title>
         <style>
         \(styleSafe(Theme.baseCSS))
@@ -180,6 +181,7 @@ public enum PageTemplate {
             if !missing.isEmpty {
                 h += "<div class=\"hints\">\n"
                 for (_, name) in missing { h += "<p class=\"hint\">They haven&#39;t published \(name).</p>\n" }
+                h += "<p class=\"hint\"><a href=\"socialreader-action:publish\">How to publish your own</a></p>\n"
                 h += "</div>\n"
             }
         }

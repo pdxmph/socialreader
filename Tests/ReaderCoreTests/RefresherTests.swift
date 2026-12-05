@@ -115,6 +115,31 @@ struct RefresherTests {
         #expect(stub.maxInFlight > 1)
     }
 
+    /// An abandoned pass (the view went away) must not record its cancelled fetches as "Couldn't reach",
+    /// and must not start fetches it hasn't started yet.
+    @Test func cancelledPassWritesNothingAndStartsNoMore() async throws {
+        let dir = Self.tempDir()
+        let cache = FeedCache(directory: dir)
+        var routes: [String: StubResponse] = [:]
+        var urls: [URL] = []
+        for i in 0..<12 {
+            let u = URL(string: "https://h\(i).example/feed.xml")!
+            urls.append(u)
+            // A cancelled URLSession fetch comes back as status 0, after its delay.
+            routes[u.absoluteString] = StubResponse(status: 0, body: "", delay: .milliseconds(200))
+            await cache.put(CachedFeed(url: u, etag: nil, lastModified: nil, fetchedAt: Self.t0,
+                                       items: [], lastError: nil))
+        }
+        let stub = StubFetcher(routes)
+        let r = Refresher(fetcher: stub, cache: cache)
+        let task = Task { await r.refresh(urls, force: true) }
+        try await Task.sleep(for: .milliseconds(50))
+        task.cancel()
+        _ = await task.value
+        #expect(stub.requested.count == Refresher.maxConcurrent)
+        for u in urls { #expect(await cache.get(u)?.lastError == nil, "\(u)") }
+    }
+
     @Test func corruptCacheFileReadsAsNil() async throws {
         let dir = Self.tempDir()
         let cache = FeedCache(directory: dir)

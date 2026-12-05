@@ -37,6 +37,9 @@ import SocialSpecCore
         #expect(doc.contains("name=\"viewport\""))
         #expect(doc.contains("Content-Security-Policy"))
         #expect(doc.contains("default-src 'none'"))
+        #expect(doc.contains("base-uri 'none'"))
+        #expect(doc.contains("form-action 'none'"))
+        #expect(doc.contains("<meta http-equiv=\"x-dns-prefetch-control\" content=\"off\">"))
         #expect(doc.contains("calc(100% * var(--zoom, 1.20))"))
         // base before theme
         let b = doc.range(of: "SocialReader base layout")!.lowerBound
@@ -95,6 +98,8 @@ import SocialSpecCore
         #expect(r.html.components(separatedBy: "class=\"file off\"").count - 1 == 2)
         #expect(r.html.contains("They haven&#39;t published following.opml."))
         #expect(r.html.contains("class=\"hints\""))
+        // The hints lead to Publish your own, once.
+        #expect(r.html.components(separatedBy: "href=\"socialreader-action:publish\"").count - 1 == 1)
     }
 
     @Test func personPageOmitsAbsentSections() {

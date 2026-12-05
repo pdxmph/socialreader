@@ -74,7 +74,6 @@ struct PersonLoaderTests {
     static let aboutURL = "https://dave.example/.well-known/about.md"
     static let vcfURL = "https://dave.example/.well-known/contact.vcf"
     static let opmlURL = "https://dave.example/.well-known/following.opml"
-    static let feedURL = "https://dave.example/feed.xml"
     static let card = "BEGIN:VCARD\nVERSION:3.0\nFN:Dave Contact\nEND:VCARD"
 
     func load(_ routes: [String: StubResponse], knownFeed: URL? = nil, network: Bool = false) async -> (PersonProfile, StubFetcher) {

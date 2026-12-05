@@ -76,8 +76,36 @@ import Foundation
     }
 
     @Test func ipv6HostsAreBracketed() {
-        #expect(key("http://[::1]:8080/blog")?.raw == "[::1]:8080/blog")
         #expect(key("https://[2001:db8::1]/")?.raw == "[2001:db8::1]")
+        #expect(key("https://[2001:db8::1]:8080/blog")?.raw == "[2001:db8::1]:8080/blog")
+    }
+
+    /// A followed site must not point the app at the phone's own network.
+    @Test func localAndPrivateHostsAreNil() {
+        for s in ["https://localhost/", "https://LOCALHOST:8080/x", "https://printer.local/", "https://nas.local./",
+                  "https://127.0.0.1/", "https://127.8.9.10/", "https://10.0.0.1/", "https://10.255.255.255/",
+                  "https://172.16.0.1/", "https://172.31.255.1/", "https://192.168.1.1/", "https://169.254.169.254/",
+                  "http://[::1]:8080/blog", "https://[fe80::1]/", "https://[febf::1]/", "https://0.0.0.0/",
+                  "https://[::ffff:192.168.1.1]/", "https://[::ffff:127.0.0.1]/", "https://[fd12:3456::1]/",
+                  "https://2130706433/"] {
+            #expect(key(s) == nil, "\(s)")
+        }
+    }
+
+    @Test func publicAddressesAndLookalikesAreKept() {
+        for s in ["https://172.15.0.1/", "https://172.32.0.1/", "https://11.0.0.1/", "https://192.169.1.1/",
+                  "https://8.8.8.8/", "https://[2001:db8::1]/", "https://localhost.example/", "https://local.example/",
+                  "https://10.example/", "https://[fec0::1]/"] {
+            #expect(key(s) != nil, "\(s)")
+        }
+    }
+
+    @Test func localHostCheckIsExposedForTheImageLoader() {
+        #expect(PersonKey.isLocalHost("localhost"))
+        #expect(PersonKey.isLocalHost("192.168.0.4"))
+        #expect(PersonKey.isLocalHost("::1"))
+        #expect(PersonKey.isLocalHost("[fe80::1]"))
+        #expect(!PersonKey.isLocalHost("cdn.example"))
     }
 
     @Test func codableRoundTrip() throws {

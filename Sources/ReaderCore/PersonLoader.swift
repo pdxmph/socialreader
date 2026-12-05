@@ -91,11 +91,6 @@ public struct PersonLoader: Sendable {
         return out.count > max ? String(out.prefix(max - 1)) + "…" : out
     }
 
-    private static func nonEmpty(_ s: String?) -> String? {
-        guard let t = s?.trimmingCharacters(in: .whitespacesAndNewlines), !t.isEmpty else { return nil }
-        return t
-    }
-
     private static func firstHeading(_ body: String) -> String? {
         for line in body.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline) {
             if let m = line.wholeMatch(of: /#[ \t]+(.+?)(?:[ \t]+#+)?[ \t]*/), let t = clean(String(m.1)) { return t }

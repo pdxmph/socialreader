@@ -33,11 +33,34 @@ public final class FollowStore {
 
     public init(directory: URL) {
         fileURL = directory.appendingPathComponent("follows.json")
-        // A missing or corrupt file starts empty.
-        if let data = try? Data(contentsOf: fileURL),
-           let loaded = try? Self.decoder.decode([Person].self, from: data) {
+        // A missing file starts empty. So does a corrupt one, after it is moved aside: the next save would
+        // otherwise overwrite the only copy of the list.
+        guard let data = try? Data(contentsOf: fileURL) else { return }
+        if let loaded = try? Self.decoder.decode([Person].self, from: data) {
             people = loaded
+        } else {
+            Self.moveAside(fileURL)
         }
+    }
+
+    /// `follows.json` → `follows.json.corrupt`, or `follows.json.corrupt-<timestamp>` when that is taken.
+    private static func moveAside(_ file: URL) {
+        let fm = FileManager.default
+        var target = file.appendingPathExtension("corrupt")
+        if fm.fileExists(atPath: target.path) {
+            let f = DateFormatter()
+            f.locale = Locale(identifier: "en_US_POSIX")
+            f.timeZone = TimeZone(identifier: "UTC")
+            f.dateFormat = "yyyyMMdd-HHmmss"
+            let stamp = f.string(from: Date())
+            var n = 0
+            repeat {
+                n += 1
+                let suffix = n == 1 ? stamp : "\(stamp)-\(n)"
+                target = file.deletingLastPathComponent().appendingPathComponent(file.lastPathComponent + ".corrupt-" + suffix)
+            } while fm.fileExists(atPath: target.path)
+        }
+        try? fm.moveItem(at: file, to: target)
     }
 
     public func follow(_ p: Person) {

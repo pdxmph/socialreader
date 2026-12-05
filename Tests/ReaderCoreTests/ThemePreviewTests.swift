@@ -4,9 +4,10 @@ import SocialSpecCore
 @testable import ReaderCore
 
 /// Writes one sample reading page and one sample person page per bundled theme, plus an index, to
-/// `~/code/mockups/socialreader-themes/` (or `$SOCIALREADER_PREVIEW_DIR`). Skipped unless asked for:
+/// `$SOCIALREADER_PREVIEW_DIR`, or a `socialreader-themes` folder in the temporary directory when that isn't set.
+/// Skipped unless asked for:
 ///
-///     SOCIALREADER_PREVIEW=1 swift test --filter ThemePreviewTests
+///     SOCIALREADER_PREVIEW=1 SOCIALREADER_PREVIEW_DIR=/some/folder swift test --filter ThemePreviewTests
 @Suite struct ThemePreviewTests {
     static let enabled = ProcessInfo.processInfo.environment["SOCIALREADER_PREVIEW"] != nil
 
@@ -65,7 +66,7 @@ import SocialSpecCore
 
     @Test(.enabled(if: enabled)) func writePreviews() throws {
         let dir = ProcessInfo.processInfo.environment["SOCIALREADER_PREVIEW_DIR"].map { URL(fileURLWithPath: $0) }
-            ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("code/mockups/socialreader-themes")
+            ?? FileManager.default.temporaryDirectory.appendingPathComponent("socialreader-themes")
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
 
         let site = URL(string: "https://sample.example")!

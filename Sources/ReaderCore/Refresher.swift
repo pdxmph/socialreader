@@ -35,7 +35,8 @@ public struct Refresher: Sendable {
         await withTaskGroup(of: (URL, CachedFeed).self) { group in
             var next = 0
             func addNext() {
-                guard next < todo.count else { return }
+                // An abandoned pass (the screen went away) starts nothing new.
+                guard next < todo.count, !Task.isCancelled else { return }
                 let (url, cached) = todo[next]; next += 1
                 group.addTask { (url, await self.fetchOne(url, cached: cached)) }
             }
@@ -53,6 +54,10 @@ public struct Refresher: Sendable {
         if let etag = cached?.etag { headers["If-None-Match"] = etag }
         if let lm = cached?.lastModified { headers["If-Modified-Since"] = lm }
         let r = await fetcher.get(url, headers: headers)
+        // A cancelled fetch says nothing about the feed: leave the cache as it was rather than record "Couldn't reach".
+        if Task.isCancelled {
+            return cached ?? CachedFeed(url: url, etag: nil, lastModified: nil, fetchedAt: .distantPast, items: [], lastError: nil)
+        }
         let host = url.host(percentEncoded: false) ?? url.absoluteString
         var base = cached ?? CachedFeed(url: url, etag: nil, lastModified: nil, fetchedAt: .distantPast, items: [], lastError: nil)
 

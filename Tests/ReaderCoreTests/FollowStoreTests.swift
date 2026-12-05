@@ -58,6 +58,35 @@ struct FollowStoreTests {
         #expect(store.people.isEmpty)
     }
 
+    /// A file that won't decode is kept, so the next save can't overwrite the only copy of someone's list.
+    @Test func corruptFileIsMovedAsideBeforeStartingEmpty() throws {
+        let dir = Self.tempDir()
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let bad = Data("{not json".utf8)
+        try bad.write(to: dir.appendingPathComponent("follows.json"))
+        let store = FollowStore(directory: dir)
+        #expect(store.people.isEmpty)
+        #expect(try Data(contentsOf: dir.appendingPathComponent("follows.json.corrupt")) == bad)
+        #expect(!FileManager.default.fileExists(atPath: dir.appendingPathComponent("follows.json").path))
+
+        // A second bad file doesn't replace the first copy; it gets a timestamped name.
+        let worse = Data("[{]".utf8)
+        try worse.write(to: dir.appendingPathComponent("follows.json"))
+        _ = FollowStore(directory: dir)
+        let names = try FileManager.default.contentsOfDirectory(atPath: dir.path).sorted()
+        #expect(try Data(contentsOf: dir.appendingPathComponent("follows.json.corrupt")) == bad)
+        let stamped = names.filter { $0.hasPrefix("follows.json.corrupt-") }
+        #expect(stamped.count == 1)
+        if let s = stamped.first { #expect(try Data(contentsOf: dir.appendingPathComponent(s)) == worse) }
+    }
+
+    @Test func missingFileMovesNothing() throws {
+        let dir = Self.tempDir()
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        _ = FollowStore(directory: dir)
+        #expect(try FileManager.default.contentsOfDirectory(atPath: dir.path).isEmpty)
+    }
+
     @Test func followAndUnfollow() throws {
         let store = FollowStore(directory: Self.tempDir())
         let site = URL(string: "https://a.example/")!

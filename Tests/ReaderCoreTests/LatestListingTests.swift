@@ -44,11 +44,11 @@ struct LatestListingTests {
         #expect(rows[2].headline == "Untitled post")
     }
 
-    @Test func excerptStripsTagsAndCollapsesWhitespaceAndTruncates() {
+    @Test func excerptCollapsesWhitespaceAndTruncates() {
         let a = Self.person("a.example", name: "Ann")
         let long = String(repeating: "word ", count: 100)
         let feeds = Dictionary(uniqueKeysWithValues: [Self.feed(a, [
-            Self.item("1", summary: "<p>Hello   <b>there</b>\n\nfriend</p>", at: 2),
+            Self.item("1", summary: "Hello   there\n\nfriend", at: 2),
             Self.item("2", summary: long, at: 1)])])
         let rows = buildLatestListing(feeds, people: [a]).rows
         #expect(rows[0].excerpt == "Hello there friend")
@@ -110,17 +110,12 @@ struct LatestListingTests {
         return buildLatestListing(feeds, people: [a]).rows.first?.excerpt
     }
 
-    @Test func aLoneAngleBracketIsKeptAsText() {
+    /// The parser hands over plain, decoded text, so anything that looks like markup is the author's own words.
+    @Test func angleBracketsAreKeptAsText() {
         #expect(excerpt("I <3 swift") == "I <3 swift")
+        #expect(excerpt("a <b> c") == "a <b> c")
         #expect(excerpt("a < b > c") == "a < b > c")
-        #expect(excerpt("Hello <") == "Hello <")
-        #expect(excerpt("Hello <b unfinished") == "Hello <b unfinished")
-        #expect(excerpt("<p>Hi <b>there</b></p>") == "Hi there")
-    }
-
-    @Test func scriptAndStyleContentIsDropped() {
-        #expect(excerpt("<script>alert(1)</script>Hello <style>p { color: red }</style>world") == "Hello world")
-        #expect(excerpt("Hi <SCRIPT type=x>bad()</SCRIPT> there") == "Hi there")
+        #expect(excerpt("Use <script> tags  sparingly") == "Use <script> tags sparingly")
     }
 
     @Test func aTitleEndingInAnEllipsisWithNoSummaryIsShownAtBodyWeight() {
