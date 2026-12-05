@@ -23,6 +23,14 @@ final class AppModel {
     private(set) var feeds: [URL: CachedFeed] = [:]
     private(set) var isStarting = false
     private(set) var isRefreshing = false
+    /// The in-flight refresh loop; later callers join it instead of starting another.
+    @ObservationIgnored private var refreshTask: Task<Void, Never>?
+    @ObservationIgnored private var needsRerun = false
+    @ObservationIgnored private var rerunForce = false
+    /// True while a probe pass is running; keeps `resume()` single-flight.
+    @ObservationIgnored private var isProbing = false
+    @ObservationIgnored private var probeGeneration = 0
+    @ObservationIgnored private(set) var startTask: Task<Void, Never>?
     /// A plain message when the last start failed; nil otherwise.
     var startError: String?
     /// The background probe started by `start`; tests await it.
@@ -75,15 +83,11 @@ final class AppModel {
             startError = "Couldn't reach \(host). Check the address and your connection."
             return
         }
-        if profile.following != nil, let origin = key.probeOrigin {
-            let url = origin.appending(path: ".well-known/following.opml")
-            let r = await fetcher.get(url)
-            if r.status == 200, let text = r.text {
-                let result = follows.importOPML(text)
-                if result.added == 0 && follows.people.isEmpty {
-                    startError = "\(host)'s following list had no sites we could use."
-                    return
-                }
+        if let following = profile.following {
+            let result = follows.importOPML(following)
+            if result.added == 0 && follows.people.isEmpty {
+                startError = "\(host)'s following list had no sites we could use."
+                return
             }
         } else {
             guard !profile.files.isEmpty || profile.feed != nil else {
@@ -97,23 +101,41 @@ final class AppModel {
             startError = "Couldn't read \(host)'s following list."
             return
         }
-        record(profile)
+        follows.batch { record(profile) }
         startProbing()
         Task { await refreshAll(force: false) }
     }
 
     /// Follows everyone in the bundled starters.json.
     func startWithStarters() {
-        guard let startersURL else { return }
-        for p in Starters.load(from: startersURL) { follows.follow(p) }
+        guard let startersURL, !isStarting else { return }
+        isStarting = true
+        probeTask?.cancel()
+        follows.batch { for p in Starters.load(from: startersURL) { follows.follow(p) } }
         startProbing()
-        Task { await refreshAll(force: false) }
+        startTask = Task {
+            await refreshAll(force: false)
+            isStarting = false
+        }
     }
 
     // MARK: Probing
 
     private func startProbing() {
-        probeTask = Task { await probeUnprobed() }
+        probeGeneration += 1
+        let generation = probeGeneration
+        isProbing = true
+        probeTask = Task {
+            await probeUnprobed()
+            if generation == probeGeneration { isProbing = false }
+        }
+    }
+
+    /// Picks probing back up after a launch (or an interrupted session): anyone still unprobed gets probed.
+    /// Does nothing while a probe is already running.
+    func resume() {
+        guard !isProbing, follows.people.contains(where: { $0.probedAt == nil }) else { return }
+        startProbing()
     }
 
     /// Fills in name, files, feed and probedAt for everyone not yet probed, six at a time.
@@ -121,43 +143,79 @@ final class AppModel {
         let todo = follows.people.filter { $0.probedAt == nil }.map { ($0.id, $0.site, $0.feed) }
         guard !todo.isEmpty else { return }
         let loader = self.loader
+        var pending: [PersonProfile] = []
+        func flush() {
+            guard !pending.isEmpty else { return }
+            follows.batch { for p in pending { record(p) } }
+            pending.removeAll()
+        }
         await withTaskGroup(of: PersonProfile.self) { group in
             var next = 0
             func addNext() {
-                guard next < todo.count else { return }
+                guard next < todo.count, !Task.isCancelled else { return }
                 let (key, site, feed) = todo[next]; next += 1
                 group.addTask { await loader.load(key, site: site, knownFeed: feed) }
             }
             for _ in 0..<Self.probeConcurrency { addNext() }
             while let profile = await group.next() {
-                record(profile)
+                pending.append(profile)
+                if pending.count >= 12 { flush() }
                 addNext()
             }
         }
+        flush()
         await refreshAll(force: false)
     }
 
     /// Writes what a probe learned into the follow list. An unreachable probe changes nothing, so it is retried.
+    /// The name is only replaced while the person is unprobed, and a feed title or host never overwrites a real name.
     private func record(_ profile: PersonProfile) {
         guard !profile.unreachable else { return }
         let host = profile.site.host(percentEncoded: false) ?? profile.key.raw
         follows.update(profile.key) { p in
-            // Keep the name the list gave us when the probe found nothing better than the host.
-            if profile.name != host || p.name.isEmpty { p.name = profile.name }
-            p.summary = profile.summary
-            p.files = profile.files
+            if p.probedAt == nil {
+                if profile.nameFromProfile {
+                    p.name = profile.name
+                } else if p.name.isEmpty || p.name == host {
+                    p.name = profile.name
+                }
+            }
+            if let s = profile.summary { p.summary = s }
+            p.files.formUnion(profile.files)
             p.feed = profile.feed ?? p.feed
-            p.probedAt = Date()
+            if p.probedAt == nil { p.probedAt = Date() }
         }
     }
 
     // MARK: Refreshing
 
     /// Refreshes every followed feed (stale ones, or all with `force`) within 25 s, then updates newest-post dates.
+    /// A call that arrives while a refresh is running joins it and asks for one more pass (forced if any caller forced),
+    /// so nothing is dropped.
     func refreshAll(force: Bool) async {
-        guard !isRefreshing else { return }
-        isRefreshing = true
-        defer { isRefreshing = false }
+        if let running = refreshTask {
+            needsRerun = true
+            rerunForce = rerunForce || force
+            await running.value
+            return
+        }
+        let task = Task { [self] in
+            var force = force
+            isRefreshing = true
+            while true {
+                needsRerun = false; rerunForce = false
+                await refreshOnce(force: force)
+                guard needsRerun else { break }
+                force = rerunForce
+            }
+            isRefreshing = false
+            refreshTask = nil
+        }
+        refreshTask = task
+        await task.value
+    }
+
+    private func refreshOnce(force: Bool) async {
         let urls = follows.people.compactMap(\.feed)
         guard !urls.isEmpty else { return }
         let refresher = self.refresher
@@ -169,9 +227,11 @@ final class AppModel {
             result = cached
         }
         feeds = result ?? [:]
-        for p in follows.people {
-            guard let u = p.feed, let newest = feeds[u]?.items.compactMap(\.date).max() else { continue }
-            follows.update(p.id) { $0.newestPost = newest }
+        follows.batch {
+            for p in follows.people {
+                guard let u = p.feed, let newest = feeds[u]?.items.compactMap(\.date).max() else { continue }
+                follows.update(p.id) { $0.newestPost = newest }
+            }
         }
     }
 

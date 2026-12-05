@@ -4,11 +4,7 @@ import SwiftUI
 struct PersonRow: View {
     let person: Person
 
-    private var isNew: Bool {
-        guard let newest = person.newestPost else { return false }
-        guard let visited = person.lastVisited else { return true }
-        return newest > visited
-    }
+    private var isNew: Bool { person.hasUnseenPost }
 
     var body: some View {
         HStack(alignment: .top, spacing: 10) {

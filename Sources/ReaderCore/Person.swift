@@ -31,3 +31,11 @@ public struct Person: Codable, Sendable, Identifiable, Hashable {
         self.lastVisited = lastVisited; self.newestPost = newestPost; self.addedAt = addedAt; self.probedAt = probedAt
     }
 }
+
+extension Person {
+    /// True when the newest post came after the last visit (or, for someone never opened, after you added them).
+    public var hasUnseenPost: Bool {
+        guard let newest = newestPost else { return false }
+        return newest > (lastVisited ?? addedAt)
+    }
+}

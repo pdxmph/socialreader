@@ -22,6 +22,7 @@ struct OnboardingView: View {
                         .autocorrectionDisabled()
                         .submitLabel(.go)
                         .focused($focused)
+                        .onChange(of: site) { model.startError = nil }
                         .onSubmit(start)
                 }
                 if let error = model.startError {

@@ -14,6 +14,8 @@ public struct PersonProfile: Sendable {
     public var contact: ContactCard?
     public var feed: URL?
     public var unreachable: Bool
+    /// True when `name` came from about.md or the contact card rather than the feed title or host.
+    public var nameFromProfile: Bool = false
 }
 
 /// Probes a person's site (unless it is a shared host) and works out a display name.
@@ -61,13 +63,14 @@ public struct PersonLoader: Sendable {
             summary = clean(fm.meta["summary"], max: 280) ?? clean(fm.meta["description"], max: 280)
         }
         if name == nil { name = clean(parsed?.contact?.name) }
+        let nameFromProfile = name != nil
         if name == nil, let feed, probe?.unreachable != true {
             name = await feedTitle(feed, fetcher: fetcher, deadline: deadline)
         }
         return PersonProfile(key: key, name: name ?? hostName(key, site), summary: summary, site: site, files: files,
                              about: parsed?.about, aboutBase: probe?.aboutURL ?? probe?.origin,
                              following: parsed?.following, contact: parsed?.contact, feed: feed,
-                             unreachable: probe?.unreachable ?? false)
+                             unreachable: probe?.unreachable ?? false, nameFromProfile: nameFromProfile)
     }
 
     /// Whitespace and control characters become single spaces; at most `max` characters.

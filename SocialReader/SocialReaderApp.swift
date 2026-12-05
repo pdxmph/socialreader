@@ -21,14 +21,20 @@ struct RootView: View {
     @Environment(AppModel.self) private var model
 
     var body: some View {
-        if model.follows.people.isEmpty {
-            OnboardingView()
-        } else {
-            TabView {
-                Tab("People", systemImage: "person.2") { PeopleView() }
-                Tab("Latest", systemImage: "clock") { LatestView() }
-                Tab("Settings", systemImage: "gearshape") { SettingsView() }
+        Group {
+            if model.follows.people.isEmpty {
+                OnboardingView()
+            } else {
+                TabView {
+                    Tab("People", systemImage: "person.2") { PeopleView() }
+                    Tab("Latest", systemImage: "clock") { LatestView() }
+                    Tab("Settings", systemImage: "gearshape") { SettingsView() }
+                }
             }
+        }
+        .task {
+            model.resume()
+            await model.refreshAll(force: false)
         }
     }
 }

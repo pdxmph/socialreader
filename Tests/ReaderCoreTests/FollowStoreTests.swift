@@ -128,3 +128,56 @@ struct FollowStoreUpdateTests {
         #expect(store.people.count == 1)
     }
 }
+
+@MainActor
+struct FollowStoreBatchTests {
+    @Test func batchSavesOnce() throws {
+        let store = FollowStore(directory: FollowStoreTests.tempDir())
+        var keys: [PersonKey] = []
+        for h in ["a", "b", "c"] {
+            let site = URL(string: "https://\(h).example")!
+            let k = try #require(PersonKey(site: site)); keys.append(k)
+            store.follow(Person(id: k, name: h, site: site))
+        }
+        let before = store.saveCount
+        store.batch { for k in keys { store.update(k) { $0.name = $0.name.uppercased() } } }
+        #expect(store.saveCount == before + 1)
+        #expect(store.people.map(\.name) == ["A", "B", "C"])
+    }
+
+    @Test func emptyBatchDoesNotSave() {
+        let store = FollowStore(directory: FollowStoreTests.tempDir())
+        let before = store.saveCount
+        store.batch { }
+        #expect(store.saveCount == before)
+    }
+
+    @Test func importParsedDocumentMatchesImportingText() throws {
+        let text = "<?xml version=\"1.0\"?><opml version=\"2.0\"><body><outline type=\"rss\" text=\"Bob\" xmlUrl=\"https://bob.example/feed.xml\" htmlUrl=\"https://bob.example\"/></body></opml>"
+        let a = FollowStore(directory: FollowStoreTests.tempDir())
+        let b = FollowStore(directory: FollowStoreTests.tempDir())
+        let r1 = a.importOPML(text)
+        let r2 = b.importOPML(try #require(OPML.parse(text)))
+        #expect(r1 == r2)
+        #expect(a.people.map(\.id) == b.people.map(\.id))
+    }
+}
+
+struct PersonNewPostTests {
+    static let t0 = Date(timeIntervalSince1970: 1_000_000)
+    func p(newest: TimeInterval?, visited: TimeInterval? = nil) -> Person {
+        let site = URL(string: "https://a.example")!
+        return Person(id: PersonKey(site: site)!, name: "A", site: site,
+                      lastVisited: visited.map { Self.t0.addingTimeInterval($0) },
+                      newestPost: newest.map { Self.t0.addingTimeInterval($0) }, addedAt: Self.t0)
+    }
+    @Test func neverVisitedComparesAgainstWhenAdded() {
+        #expect(p(newest: -100).hasUnseenPost == false)
+        #expect(p(newest: 100).hasUnseenPost == true)
+        #expect(p(newest: nil).hasUnseenPost == false)
+    }
+    @Test func lastVisitedWinsOverAddedAt() {
+        #expect(p(newest: 100, visited: 200).hasUnseenPost == false)
+        #expect(p(newest: 300, visited: 200).hasUnseenPost == true)
+    }
+}

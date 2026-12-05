@@ -15,6 +15,10 @@ public final class FollowStore {
     /// A plain message when the last save failed; nil after a successful save.
     public private(set) var lastSaveError: String?
     private var fileURL: URL
+    /// Counts successful writes (tests use it to check batching).
+    private(set) var saveCount = 0
+    private var batchDepth = 0
+    private var batchDirty = false
 
     public init(directory: URL) {
         fileURL = directory.appendingPathComponent("follows.json")
@@ -28,12 +32,12 @@ public final class FollowStore {
     public func follow(_ p: Person) {
         guard !people.contains(where: { $0.id == p.id }) else { return }
         people.append(p)
-        try? save()
+        commit()
     }
 
     public func unfollow(_ key: PersonKey) {
         people.removeAll { $0.id == key }
-        try? save()
+        commit()
     }
 
     /// Changes one person in place and saves. Does nothing when the key isn't followed or nothing changed.
@@ -43,18 +47,23 @@ public final class FollowStore {
         change(&p)
         guard p != people[i] else { return }
         people[i] = p
-        try? save()
+        commit()
     }
 
     public func markVisited(_ key: PersonKey, at date: Date) {
         guard let i = people.firstIndex(where: { $0.id == key }) else { return }
         people[i].lastVisited = date
-        try? save()
+        commit()
     }
 
     /// Merge an OPML list into the store. Key: `htmlUrl`, else the feed's origin; dedupe by key, then feed URL.
     public func importOPML(_ text: String) -> ImportResult {
         guard let doc = OPML.parse(text) else { return ImportResult(added: 0, skippedDuplicates: 0, skippedInvalid: 0) }
+        return importOPML(doc)
+    }
+
+    /// Same merge for a list that is already parsed.
+    public func importOPML(_ doc: OPMLDocument) -> ImportResult {
         var keys = Set(people.map(\.id))
         var feeds = Set(people.compactMap { $0.feed?.absoluteString })
         var added = 0, dupes = 0, invalid = 0
@@ -67,8 +76,20 @@ public final class FollowStore {
             people.append(Person(id: key, name: entry.name, site: site, feed: entry.feed, addedAt: now))
             added += 1
         }
-        if added > 0 { try? save() }
+        if added > 0 { commit() }
         return ImportResult(added: added, skippedDuplicates: dupes, skippedInvalid: invalid)
+    }
+
+    /// Runs `body` and saves once at the end, if anything changed inside it.
+    public func batch(_ body: () -> Void) {
+        batchDepth += 1
+        body()
+        batchDepth -= 1
+        if batchDepth == 0, batchDirty { batchDirty = false; try? save() }
+    }
+
+    private func commit() {
+        if batchDepth > 0 { batchDirty = true } else { try? save() }
     }
 
     /// Writes `follows.json`. Records `lastSaveError` on failure, clears it on success, and rethrows.
@@ -78,6 +99,7 @@ public final class FollowStore {
             let data = try Self.encoder.encode(people)
             try data.write(to: fileURL, options: .atomic)
             lastSaveError = nil
+            saveCount += 1
         } catch {
             lastSaveError = "Couldn't save your following list: \(error.localizedDescription)"
             throw error
