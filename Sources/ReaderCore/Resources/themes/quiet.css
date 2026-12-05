@@ -1,0 +1,51 @@
+/* Quiet: a calm sans reader with generous whitespace. */
+:root {
+  --bg: #fbfbfa;
+  --fg: #23262b;
+  --muted: #5d636b;
+  --accent: #2252b8;
+  --rule: #e4e4e0;
+  --font-body: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, system-ui, sans-serif;
+  --font-heading: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", Roboto, system-ui, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --measure: 38rem;
+  --leading: 1.7;
+  --surface: #f1f1ee;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #15171a;
+    --fg: #dfe2e6;
+    --muted: #9aa1ab;
+    --accent: #8db4ff;
+    --rule: #2a2e34;
+    --surface: #1d2025;
+  }
+}
+body { font-size: 1.0625rem; }
+.page { padding-top: 3.5rem; }
+h1 { font-size: 2rem; font-weight: 650; letter-spacing: -0.02em; }
+h2 { font-size: 1.4rem; font-weight: 640; letter-spacing: -0.012em; margin: 2.2em 0 0.6em; }
+h3 { font-size: 1.12rem; font-weight: 620; margin: 1.8em 0 0.5em; }
+p, li { max-width: 100%; }
+a { text-decoration-thickness: 1px; text-underline-offset: 0.18em; text-decoration-color: color-mix(in srgb, var(--accent) 45%, transparent); }
+a:hover { text-decoration-color: var(--accent); }
+blockquote { border-inline-start: 3px solid var(--rule); color: var(--muted); }
+pre { background: var(--surface); border-radius: 10px; }
+code { background: var(--surface); padding: 0.1em 0.35em; border-radius: 5px; }
+pre code { background: none; padding: 0; }
+img { border-radius: 8px; }
+th { font-weight: 600; border-bottom: 2px solid var(--rule); }
+td { border-bottom: 1px solid var(--rule); }
+.page-header { margin-bottom: 2.5rem; }
+.page-header h1 { font-size: 2.15rem; line-height: 1.15; }
+.byline { font-size: 0.9rem; }
+.section > h2 { font-size: 0.8rem; font-weight: 600; letter-spacing: 0.09em; text-transform: uppercase; color: var(--muted); margin: 0 0 1rem; }
+.person-header h1 { font-size: 2.3rem; }
+.file { padding: 0.15em 0.7em; border-radius: 999px; background: var(--surface); }
+.file.off { background: transparent; box-shadow: inset 0 0 0 1px var(--rule); }
+.post-row { padding: 1rem 0; }
+.post-title { color: var(--fg); font-size: 1.05rem; }
+.post-link:hover .post-title { color: var(--accent); }
+.follow-button { background: transparent; }
+.footer-source { border-top-color: var(--rule); }

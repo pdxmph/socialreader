@@ -1,0 +1,64 @@
+/* Book: a serif with wide leading and a narrow measure. */
+:root {
+  --bg: #f4ecd9;
+  --fg: #2a2016;
+  --muted: #6a5a46;
+  --accent: #7b431a;
+  --rule: #d8c8a6;
+  --font-body: Charter, "Bitstream Charter", "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", Georgia, serif;
+  --font-heading: Charter, "Bitstream Charter", "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
+  --font-mono: ui-monospace, Menlo, "Courier New", monospace;
+  --measure: 29rem;
+  --leading: 1.85;
+  --surface: #ebe0c8;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #1d1913;
+    --fg: #e7dcc5;
+    --muted: #b1a187;
+    --accent: #e6b273;
+    --rule: #3b3326;
+    --surface: #262017;
+  }
+}
+body { font-size: 1.125rem; }
+.page { padding-top: 3.5rem; padding-bottom: 6rem; }
+h1 { font-size: 1.9rem; font-weight: 600; font-style: italic; text-align: center; line-height: 1.25; }
+h2 { font-size: 1.25rem; font-weight: 600; text-align: center; margin: 3em 0 1.2em; letter-spacing: 0.02em; }
+h3 { font-size: 1.05rem; font-style: italic; font-weight: 600; margin: 2em 0 0.6em; }
+p { margin: 0; text-indent: 1.5em; hyphens: auto; -webkit-hyphens: auto; }
+h1 + p, h2 + p, h3 + p, blockquote p:first-child, hr + p, .body > p:first-child, .person-header p, .section p:first-of-type { text-indent: 0; }
+ul p, ol p, li p, td p, .page-header p, .post-row p, .notice, .hints p { text-indent: 0; }
+ul, ol, pre, blockquote, table, figure { margin: 1.4em 0; }
+li { margin-bottom: 0.4em; }
+a { text-decoration-thickness: 1px; text-underline-offset: 0.2em; }
+blockquote { margin-inline: 1em 0; padding: 0; font-style: italic; color: var(--muted); }
+pre { background: var(--surface); border-radius: 3px; }
+hr { border: 0; text-align: center; margin: 2.5em 0; }
+hr::after { content: "\2766"; color: var(--muted); font-size: 1.1em; }
+img { display: block; margin-inline: auto; }
+th { font-style: italic; border-bottom: 1px solid var(--rule); }
+td { border-bottom: 1px solid var(--rule); }
+.page-header { text-align: center; margin-bottom: 3rem; }
+.page-header::after { content: "\2767"; display: block; margin-top: 1.4rem; color: var(--muted); font-size: 1.2rem; }
+.byline { font-style: italic; letter-spacing: 0.02em; }
+.hero { margin-bottom: 2.5rem; }
+.hero img { border-radius: 2px; }
+.pager { margin-top: 4rem; font-style: italic; }
+.footer-source { text-align: center; font-style: italic; border-top: 0; padding-top: 0; margin-top: 4rem; }
+.footer-source::before { content: "\2766"; display: block; margin-bottom: 0.8rem; color: var(--muted); font-size: 1.1rem; font-style: normal; }
+
+.person-header { text-align: center; }
+.person-header .summary { font-style: italic; }
+.files { justify-content: center; font-style: italic; }
+.section { margin-bottom: 3.5rem; }
+.section > h2 { margin: 0 0 1.4rem; font-size: 1.1rem; font-style: italic; }
+.section > h2::before, .section > h2::after { content: "\2014"; color: var(--muted); margin: 0 0.6em; }
+.post-row { border-top: 0; padding: 0.7rem 0; text-align: center; }
+.post-title { color: var(--fg); font-style: italic; font-size: 1.1rem; }
+.post-link:hover .post-title { color: var(--accent); }
+.group-heading { text-align: center; text-transform: none; font-style: italic; letter-spacing: 0.02em; font-size: 0.95rem; }
+.follow-row { border-top: 0; padding: 0.4rem 0; }
+.follow-button { border-radius: 3px; font-style: italic; }
+.contact-row { border-top: 0; }

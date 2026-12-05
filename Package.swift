@@ -23,7 +23,8 @@ let package = Package(
                 .product(name: "SocialSpecCore", package: "socialspec-core"),
                 .product(name: "Markdown", package: "swift-markdown"),
                 .product(name: "SwiftSoup", package: "SwiftSoup"),
-            ]
+            ],
+            resources: [.process("Resources")]
         ),
         .executableTarget(name: "make-starters", dependencies: ["ReaderCore"]),
         .testTarget(name: "ReaderCoreTests", dependencies: ["ReaderCore"], resources: [.copy("Fixtures")]),
