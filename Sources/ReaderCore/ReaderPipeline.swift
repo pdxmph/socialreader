@@ -58,7 +58,7 @@ public struct ReaderPipeline: Sendable {
                 return markdownPage(text, base: final, person: person)
             }
             // HTML (or Markdown mislabelled as HTML): try the declared alternate, then the extractor.
-            if let alt = Self.alternateLink(in: text, base: final) {
+            if let alt = Self.alternateLink(in: text, base: final), alt != final {
                 let ar = await fetcher.get(alt, headers: ["Accept": "text/markdown"])
                 if (200..<300).contains(ar.status), let at = ar.text,
                    Self.markdownTypes.contains(ar.contentType.lowercased()) || ar.contentType.lowercased() == "text/plain",
@@ -129,7 +129,7 @@ public struct ReaderPipeline: Sendable {
 
     static func alternateLink(in html: String, base: URL) -> URL? {
         guard let doc = try? SwiftSoup.parse(html, base.absoluteString),
-              let link = try? doc.select("link[rel=alternate][type=text/markdown]").first(),
+              let link = try? doc.select("link[rel~=alternate][type^=text/markdown], link[rel~=alternate][type^=text/plain]").first(),
               let href = try? link.attr("href"), !href.isEmpty else { return nil }
         return httpURL(href, base: base)
     }

@@ -32,4 +32,18 @@ struct LinkRouterTests {
             #expect(router.route(URL(string: s)!) == .drop, "\(s)")
         }
     }
+
+    @Test func routerPostOnPathBasedHostReads() {
+        let post = URL(string: "https://medium.com/@jan/post")!
+        #expect(router.route(post) == .read(post))
+    }
+
+    @Test func routerHostlessHTTPDropped() {
+        #expect(router.route(URL(string: "http:///path")!) == .drop)
+    }
+
+    @Test func routerSchemeCaseInsensitive() {
+        let m = URL(string: "MAILTO:a@b.example")!
+        #expect(router.route(m) == .external(m))
+    }
 }

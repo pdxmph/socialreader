@@ -9,9 +9,11 @@ struct StubExtractor: ArticleExtracting {
     final class Counter: @unchecked Sendable {
         private let l = NSLock(); private var n = 0
         var count: Int { l.withLock { n } }
-        func bump() { l.withLock { n += 1 } }
+        private var _urls: [URL] = []
+        var urls: [URL] { l.withLock { _urls } }
+        func bump(_ u: URL) { l.withLock { n += 1; _urls.append(u) } }
     }
-    func extract(html: String, url: URL) async -> ExtractedArticle? { calls.bump(); return result }
+    func extract(html: String, url: URL) async -> ExtractedArticle? { calls.bump(url); return result }
 }
 
 struct ReaderPipelineTests {
@@ -153,5 +155,107 @@ struct ReaderPipelineTests {
         let (p, _) = pipeline([url.absoluteString: StubResponse(body: md, contentType: "text/markdown")])
         let page = await p.read(url, feedItem: nil, person: nil)
         #expect(page.images == [URL(string: "https://dave.example/a.png")!])
+    }
+
+    // MARK: redirects
+
+    @Test func redirectedAlternateResolvesAgainstFinalURL() async {
+        let html = "<html><head><link rel=alternate type=text/markdown href=\"post.md\"></head><body>x</body></html>"
+        let (p, f) = pipeline([
+            url.absoluteString: StubResponse(body: html, contentType: "text/html", finalURL: "https://other.example/dir/page"),
+            "https://other.example/dir/post.md": StubResponse(body: "[l](rel)", contentType: "text/markdown",
+                                                              finalURL: "https://third.example/a/post.md"),
+        ])
+        let page = await p.read(url, feedItem: nil, person: nil)
+        #expect(f.requested.contains(URL(string: "https://other.example/dir/post.md")!))
+        #expect(page.source == .markdown)
+        #expect(page.bodyHTML.contains("https://third.example/a/rel"))
+    }
+
+    @Test func redirectedExtractorGetsFinalURL() async {
+        let final = URL(string: "https://other.example/dir/page")!
+        let ex = StubExtractor(result: ExtractedArticle(title: "T", byline: nil, html: "<p><a href=\"rel\">x</a></p>"))
+        let (p, _) = pipeline([url.absoluteString: StubResponse(body: "<html><body>x</body></html>", contentType: "text/html",
+                                                                finalURL: final.absoluteString)], extractor: ex)
+        let page = await p.read(url, feedItem: nil, person: nil)
+        #expect(ex.calls.urls == [final])
+        #expect(page.bodyHTML.contains("https://other.example/dir/rel"))
+        #expect(page.url == final)
+    }
+
+    @Test func redirectedMarkdownResolvesNextAndImage() async {
+        let md = "---\nurlNext: next\nimage: img.png\nurlPrev: ../prev\n---\nhi"
+        let (p, _) = pipeline([url.absoluteString: StubResponse(body: md, contentType: "text/markdown",
+                                                                finalURL: "https://other.example/dir/page")])
+        let page = await p.read(url, feedItem: nil, person: nil)
+        #expect(page.next == URL(string: "https://other.example/dir/next"))
+        #expect(page.image == URL(string: "https://other.example/dir/img.png"))
+        #expect(page.prev == URL(string: "https://other.example/prev"))
+    }
+
+    @Test func nonHTTPImageDropped() async {
+        let md = "---\nimage: javascript:alert(1)\n---\nhi"
+        let (p, _) = pipeline([url.absoluteString: StubResponse(body: md, contentType: "text/markdown")])
+        #expect(await p.read(url, feedItem: nil, person: nil).image == nil)
+    }
+
+    // MARK: sniffing
+
+    @Test(arguments: [
+        "<!DOCTYPE html><p>x</p>",
+        "<html lang=en><p>x</p>",
+        "   \n\t <HTML><p>x</p>",
+        "Some words first <head><title>t</title></head>",
+        "Some words first <body>x</body>",
+    ]) func sniffedAsHTML(_ body: String) async {
+        let ex = StubExtractor(result: ExtractedArticle(title: "E", byline: nil, html: "<p>e</p>"))
+        let (p, _) = pipeline([url.absoluteString: StubResponse(body: body, contentType: "text/markdown")], extractor: ex)
+        #expect(await p.read(url, feedItem: nil, person: nil).source == .reader)
+    }
+
+    @Test func plainMarkdownNotSniffed() async {
+        let body = "# Title\n\nA paragraph about a column.\n" + String(repeating: "x", count: 600) + " <body>"
+        let (p, _) = pipeline([url.absoluteString: StubResponse(body: body, contentType: "text/markdown")])
+        #expect(await p.read(url, feedItem: nil, person: nil).source == .markdown)
+    }
+
+    // MARK: alternates
+
+    @Test func textPlainAlternateAccepted() async {
+        let html = "<html><head><link rel=\"alternate\" type=\"text/plain\" href=\"/p.txt\"></head></html>"
+        let (p, _) = pipeline([
+            url.absoluteString: StubResponse(body: html, contentType: "text/html"),
+            "https://dave.example/p.txt": StubResponse(body: "plain *md*", contentType: "text/plain"),
+        ])
+        #expect(await p.read(url, feedItem: nil, person: nil).source == .markdown)
+    }
+
+    @Test(arguments: ["html", "404"]) func badAlternateFallsToExtractor(_ kind: String) async {
+        let html = "<html><head><link rel=\"alternate\" type=\"text/markdown\" href=\"/p.md\"></head></html>"
+        var routes = [url.absoluteString: StubResponse(body: html, contentType: "text/html")]
+        if kind == "html" {
+            routes["https://dave.example/p.md"] = StubResponse(body: "<html><body>no</body></html>", contentType: "text/markdown")
+        }
+        let ex = StubExtractor(result: ExtractedArticle(title: "E", byline: nil, html: "<p>e</p>"))
+        let (p, _) = pipeline(routes, extractor: ex)
+        #expect(await p.read(url, feedItem: nil, person: nil).source == .reader)
+        #expect(ex.calls.count == 1)
+    }
+
+    @Test func wideAlternateSelectorMatches() async {
+        let html = "<html><head><link rel=\"alternate nofollow\" type=\"text/markdown; charset=utf-8\" href=\"/p.md\"></head></html>"
+        let (p, _) = pipeline([
+            url.absoluteString: StubResponse(body: html, contentType: "text/html"),
+            "https://dave.example/p.md": StubResponse(body: "md", contentType: "text/markdown"),
+        ])
+        #expect(await p.read(url, feedItem: nil, person: nil).source == .markdown)
+    }
+
+    @Test func alternateEqualToFinalURLSkipped() async {
+        let html = "<html><head><link rel=\"alternate\" type=\"text/markdown\" href=\"/post\"></head></html>"
+        let ex = StubExtractor(result: ExtractedArticle(title: "E", byline: nil, html: "<p>e</p>"))
+        let (p, f) = pipeline([url.absoluteString: StubResponse(body: html, contentType: "text/html")], extractor: ex)
+        _ = await p.read(url, feedItem: nil, person: nil)
+        #expect(f.requested.count == 1)
     }
 }
