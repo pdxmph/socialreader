@@ -24,6 +24,8 @@ public struct Person: Codable, Sendable, Identifiable, Hashable {
     public var probedAt: Date?
     /// Probes in a row that found no SocialSpec file; nil (or 0) for old data and for people who have files.
     public var probeMisses: Int?
+    /// When a probe last started (whether or not it reached the site); stops a failing site being retried at every foreground.
+    public var lastProbeAttempt: Date?
 
     public init(id: PersonKey, name: String, site: URL, feed: URL? = nil, files: SocialFiles = [],
                 lastVisited: Date? = nil, newestPost: Date? = nil, addedAt: Date = Date(), probedAt: Date? = nil,

@@ -7,35 +7,40 @@ struct LatestView: View {
 
     var body: some View {
         NavigationStack {
-            let listing = latestListing(model.feeds, people: model.follows.people)
-            List {
-                ForEach(listing.rows) { row in
-                    if let url = row.url {
-                        NavigationLink(value: ReadingDestination(url: url, key: row.person, feedItemID: row.feedItemID)) {
-                            LatestRowView(row: row)
-                        }
-                    } else {
-                        LatestRowView(row: row)
-                    }
-                }
-                if let line = listing.unreachableLine {
-                    Section {
-                        Text(line)
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
-                    }
-                }
-            }
-            .overlay {
-                if listing.rows.isEmpty && !model.isRefreshing {
-                    ContentUnavailableView("Nothing new yet. Pull to refresh.", systemImage: "clock")
-                }
+            // The timeline ticks each minute so "5 minutes ago" keeps up.
+            TimelineView(.everyMinute) { _ in
+                list(model.latestListing)
             }
             .navigationTitle("Latest")
             .navigationDestination(for: ReadingDestination.self) { ReadingView(destination: $0) }
-            .refreshable { await model.refreshAll(force: true) }
-            .task { await model.refreshAll(force: false) }
         }
+    }
+
+    private func list(_ listing: LatestListing) -> some View {
+        List {
+            ForEach(listing.rows) { row in
+                if let url = row.url {
+                    NavigationLink(value: ReadingDestination(url: url, key: row.person, feedItemID: row.feedItemID)) {
+                        LatestRowView(row: row)
+                    }
+                } else {
+                    LatestRowView(row: row)
+                }
+            }
+            if let line = listing.unreachableLine {
+                Section {
+                    Label(line, systemImage: "exclamationmark.triangle")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+            }
+        }
+        .overlay {
+            if listing.rows.isEmpty && !model.isRefreshing {
+                ContentUnavailableView("Nothing new yet. Pull to refresh.", systemImage: "clock")
+            }
+        }
+        .refreshable { await model.refreshAll(force: true) }
     }
 }
 
@@ -57,8 +62,8 @@ private struct LatestRowView: View {
                 }
             }
             Text(row.headline)
-                .font(.headline)
-                .lineLimit(2)
+                .font(row.headlineIsBody ? .body : .headline)
+                .lineLimit(row.headlineIsBody ? 3 : 2)
             if let excerpt = row.excerpt {
                 Text(excerpt)
                     .font(.subheadline)

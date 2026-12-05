@@ -404,7 +404,7 @@ struct AppModelTests {
         m.record(profile("https://bob.example", name: "bob.example", fromProfile: false, files: []))
         #expect(misses() == 2)
         m.record(profile("https://bob.example", name: "Bob", fromProfile: true, files: [.about]))
-        #expect((misses() ?? 0) == 0)
+        #expect(misses() == nil)
     }
 
     @Test func oldFollowDataWithoutProbeMissesStillDecodes() throws {
@@ -427,5 +427,75 @@ struct AppModelTests {
         let key3 = seed(m, "https://di.example", name: "di.example", files: [], probedAt: Date())
         m.record(profile("https://di.example", name: "Di's Feed", fromProfile: false))
         #expect(m.follows.people.first { $0.id == key3 }?.name == "di.example")
+    }
+
+    // MARK: fewer refreshes and probes
+
+    @Test func aRecentProbeAttemptIsNotRepeatedWithinFifteenMinutes() {
+        var p = person("https://bob.example", name: "Bob")
+        let now = Date()
+        #expect(AppModel.needsProbe(p, now: now))
+        p.lastProbeAttempt = now.addingTimeInterval(-300)
+        #expect(!AppModel.needsProbe(p, now: now))
+        p.lastProbeAttempt = now.addingTimeInterval(-1200)
+        #expect(AppModel.needsProbe(p, now: now))
+    }
+
+    @Test func probingStampsTheAttemptSoAnUnreachableSiteIsNotRetriedAtOnce() async throws {
+        let f = TableFetcher([:])
+        let m = model(f)
+        let key = seed(m, "https://bob.example", name: "Bob")
+        m.resume(); await m.probeTask?.value
+        #expect(m.follows.people.first { $0.id == key }?.lastProbeAttempt != nil)
+        let before = f.count("https://bob.example/.well-known/about.md")
+        m.resume()
+        #expect(m.probeTask == nil || f.count("https://bob.example/.well-known/about.md") == before)
+    }
+
+    @Test func refreshAllWithNothingStaleDoesNoWork() async throws {
+        let feed = "https://bob.example/feed.xml"
+        let f = TableFetcher([feed: rss("Bob")])
+        let m = model(f)
+        var bob = person("https://bob.example", name: "Bob", files: [.about]); bob.feed = URL(string: feed); bob.probedAt = Date()
+        m.follows.follow(bob)
+        await m.refreshAll(force: false)
+        #expect(f.count(feed) == 1)
+        await m.refreshAll(force: false)
+        #expect(f.count(feed) == 1)
+        #expect(!m.needsRerun)
+        await m.refreshAll(force: true)
+        #expect(f.count(feed) == 2)
+    }
+
+    @Test func latestListingIsCachedAndFollowsNameChanges() async throws {
+        let feed = "https://bob.example/feed.xml"
+        let m = model(TableFetcher([feed: rss("Bob")]))
+        var bob = person("https://bob.example", name: "Bob", files: [.about]); bob.feed = URL(string: feed); bob.probedAt = Date()
+        m.follows.follow(bob)
+        await m.refreshAll(force: false)
+        #expect(m.latestListing.rows.first?.personName == "Bob")
+        m.follows.update(bob.id) { $0.name = "Robert" }
+        #expect(m.latestListing.rows.first?.personName == "Robert")
+    }
+}
+
+@MainActor
+struct ImportFollowingTests {
+    @Test func importsAndReportsAddedAndSkipped() async {
+        let f = TableFetcher(["https://x.example/following.opml": opml])
+        let model = AppModel(fetcher: f, directory: tempDir(), extractor: NoExtractor(), startersURL: nil)
+        model.follows.follow(person("https://bob.example", name: "Bob"))
+        let msg = await model.importFollowing(fromText: "x.example/following.opml")
+        #expect(msg == "Added 1, skipped 1")
+        #expect(model.follows.people.count == 2)
+        #expect(SettingsView.peopleCount(1) == "1 person")
+        #expect(SettingsView.peopleCount(2) == "2 people")
+    }
+
+    @Test func plainMessagesOnFailure() async {
+        let f = TableFetcher([:])
+        let model = AppModel(fetcher: f, directory: tempDir(), extractor: NoExtractor(), startersURL: nil)
+        #expect(await model.importFollowing(fromText: "nope.example/x.opml") == "Couldn't fetch that list.")
+        #expect(await model.importFollowing(fromText: "not a url") == "That doesn't look like a web address.")
     }
 }

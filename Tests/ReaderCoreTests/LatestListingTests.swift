@@ -23,7 +23,7 @@ struct LatestListingTests {
         let feeds = Dictionary(uniqueKeysWithValues: [
             Self.feed(a, [Self.item("1", title: "old", at: 100), Self.item("u", title: "undated")]),
             Self.feed(b, [Self.item("2", title: "new", at: 200)])])
-        let l = latestListing(feeds, people: [a, b])
+        let l = buildLatestListing(feeds, people: [a, b])
         #expect(l.rows.map(\.headline) == ["new", "old", "undated"])
         #expect(l.rows.map(\.personName) == ["Bo", "Ann", "Ann"])
         #expect(l.rows[0].person == b.id)
@@ -36,7 +36,7 @@ struct LatestListingTests {
             Self.item("1", title: "Real", summary: "Body text here", at: 3),
             Self.item("2", title: "  ", summary: "Just a short note\nwith more", at: 2),
             Self.item("3", title: nil, summary: nil, at: 1)])])
-        let rows = latestListing(feeds, people: [a]).rows
+        let rows = buildLatestListing(feeds, people: [a]).rows
         #expect(rows[0].headline == "Real")
         #expect(rows[0].excerpt == "Body text here")
         #expect(rows[1].headline == "Just a short note with more")
@@ -50,7 +50,7 @@ struct LatestListingTests {
         let feeds = Dictionary(uniqueKeysWithValues: [Self.feed(a, [
             Self.item("1", summary: "<p>Hello   <b>there</b>\n\nfriend</p>", at: 2),
             Self.item("2", summary: long, at: 1)])])
-        let rows = latestListing(feeds, people: [a]).rows
+        let rows = buildLatestListing(feeds, people: [a]).rows
         #expect(rows[0].excerpt == "Hello there friend")
         #expect(rows[1].excerpt!.count <= LatestRow.excerptLimit + 1)
         #expect(rows[1].excerpt!.hasSuffix("…"))
@@ -59,7 +59,7 @@ struct LatestListingTests {
     @Test func itemsWithoutAURLStillListButCannotBeOpened() {
         let a = Self.person("a.example", name: "Ann")
         let feeds = Dictionary(uniqueKeysWithValues: [Self.feed(a, [Self.item("1", at: 1, url: nil)])])
-        #expect(latestListing(feeds, people: [a]).rows.first?.url == nil)
+        #expect(buildLatestListing(feeds, people: [a]).rows.first?.url == nil)
     }
 
     @Test func unreachableFeedsAreListedByHostInFollowOrder() {
@@ -69,7 +69,7 @@ struct LatestListingTests {
             Self.feed(a, [Self.item("1", at: 1)], error: "Couldn't reach a.example"),   // stale items still show
             Self.feed(b, [Self.item("2", at: 2)]),
             Self.feed(c, [], error: "boom")])
-        let l = latestListing(feeds, people: [a, b, c, d])
+        let l = buildLatestListing(feeds, people: [a, b, c, d])
         #expect(l.unreachable == ["a.example", "c.example"])
         #expect(l.rows.count == 2)
         #expect(l.unreachableLine == "Couldn't reach: a.example, c.example")
@@ -78,10 +78,29 @@ struct LatestListingTests {
     @Test func unreachableLineCollapsesToACountPastThree() {
         let ps = (1...4).map { Self.person("h\($0).example", name: "P\($0)") }
         let feeds = Dictionary(uniqueKeysWithValues: ps.map { Self.feed($0, [], error: "x") })
-        let l = latestListing(feeds, people: ps)
+        let l = buildLatestListing(feeds, people: ps)
         #expect(l.unreachableLine == "Couldn't reach 4 feeds")
-        let three = latestListing(feeds, people: Array(ps.prefix(3)))
+        let three = buildLatestListing(feeds, people: Array(ps.prefix(3)))
         #expect(three.unreachableLine == "Couldn't reach: h1.example, h2.example, h3.example")
-        #expect(latestListing([:], people: ps).unreachableLine == nil)
+        #expect(buildLatestListing([:], people: ps).unreachableLine == nil)
+    }
+
+    @Test func microblogTitleThatIsATruncatedCopyOfTheBodyShowsTheBodyOnce() {
+        let a = Self.person("a.example", name: "Ann")
+        let feeds = Dictionary(uniqueKeysWithValues: [Self.feed(a, [
+            Self.item("1", title: "Foo bar....", summary: "Foo bar baz qux", at: 4),
+            Self.item("2", title: "FOO  bar…", summary: "foo bar baz", at: 3),
+            Self.item("3", title: "Foo bar baz qux and more words", summary: "Foo bar baz...", at: 2),
+            Self.item("4", title: "Different", summary: "Foo bar baz qux", at: 1)])])
+        let rows = buildLatestListing(feeds, people: [a]).rows
+        #expect(rows[0].headline == "Foo bar baz qux")
+        #expect(rows[0].headlineIsBody)
+        #expect(rows[0].excerpt == nil)
+        #expect(rows[1].headline == "foo bar baz")
+        #expect(rows[1].headlineIsBody && rows[1].excerpt == nil)
+        #expect(rows[2].headline == "Foo bar baz...")          // the summary, once
+        #expect(rows[2].headlineIsBody && rows[2].excerpt == nil)
+        #expect(!rows[3].headlineIsBody)                        // an unrelated title keeps title plus excerpt
+        #expect(rows[3].excerpt == "Foo bar baz qux")
     }
 }

@@ -17,6 +17,8 @@ final class AppModel {
         }
     }
     static let probeConcurrency = 6
+    /// A probe that was tried (even unsuccessfully) is not tried again for this long.
+    static let probeRetryGap: TimeInterval = 15 * 60
 
     let follows: FollowStore
     let themes: ThemeStore
@@ -24,17 +26,36 @@ final class AppModel {
     let refresher: Refresher
     let loader: PersonLoader
     let pipeline: ReaderPipeline
-    @ObservationIgnored private let fetcher: Fetching
+    @ObservationIgnored let fetcher: Fetching
     @ObservationIgnored private let startersURL: URL?
     @ObservationIgnored let refreshDeadline: Duration
 
     /// Cached feeds by URL, as of the last refresh.
     private(set) var feeds: [URL: CachedFeed] = [:]
     private(set) var isStarting = false
+    @ObservationIgnored private var feedsVersion = 0
+    @ObservationIgnored private var listingKey: ListingKey?
+    @ObservationIgnored private var listingCache = LatestListing(rows: [], unreachable: [])
+    private struct ListingKey: Equatable {
+        let version: Int
+        let people: [Entry]
+        struct Entry: Equatable { let id: PersonKey; let name: String; let feed: URL? }
+    }
+
+    /// The Latest tab's rows. Rebuilt only when the feeds or the people's names or feeds change.
+    var latestListing: LatestListing {
+        let key = ListingKey(version: feedsVersion,
+                             people: follows.people.map { .init(id: $0.id, name: $0.name, feed: $0.feed) })
+        if key != listingKey {
+            listingCache = buildLatestListing(feeds, people: follows.people)
+            listingKey = key
+        }
+        return listingCache
+    }
     private(set) var isRefreshing = false
     /// The in-flight refresh loop; later callers join it instead of starting another.
     @ObservationIgnored private var refreshTask: Task<Void, Never>?
-    @ObservationIgnored private var needsRerun = false
+    @ObservationIgnored private(set) var needsRerun = false
     @ObservationIgnored private var rerunForce = false
     /// True while a probe pass is running; keeps `resume()` single-flight.
     @ObservationIgnored private var isProbing = false
@@ -136,6 +157,33 @@ final class AppModel {
         }
     }
 
+    // MARK: Importing
+
+    /// Merges a following list from a URL (a bare host works too). Returns what to tell the person.
+    func importFollowing(fromText text: String) async -> String {
+        let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !t.isEmpty, !t.contains(" "), let url = URL(string: t.contains("://") ? t : "https://" + t),
+              ["http", "https"].contains(url.scheme?.lowercased() ?? ""), url.host() != nil else {
+            return "That doesn't look like a web address."
+        }
+        let fetcher = self.fetcher
+        let r = await Deadline.run(refreshDeadline) { await fetcher.get(url, headers: ["Accept": "text/x-opml, text/xml, */*;q=0.5"]) }
+        guard let r, (200..<300).contains(r.status), let body = r.text else { return "Couldn't fetch that list." }
+        let result = follows.importOPML(body)
+        if result.added == 0 && result.skippedDuplicates == 0 && result.skippedInvalid == 0 {
+            return "Couldn't find any sites in that file."
+        }
+        if result.added > 0 {
+            resume()
+            Task { await refreshAll(force: false) }
+        }
+        return Self.importSummary(result)
+    }
+
+    static func importSummary(_ r: ImportResult) -> String {
+        "Added \(r.added), skipped \(r.skippedDuplicates + r.skippedInvalid)"
+    }
+
     // MARK: Probing
 
     private func startProbing() {
@@ -158,6 +206,7 @@ final class AppModel {
 
     /// Never probed; probed over a week ago; or probed without finding any file, once the backoff has passed.
     static func needsProbe(_ p: Person, now: Date) -> Bool {
+        if let tried = p.lastProbeAttempt, now.timeIntervalSince(tried) < probeRetryGap { return false }
         guard let at = p.probedAt else { return true }
         let age = now.timeIntervalSince(at)
         return age > reprobeAfter || (p.files.isEmpty && age > reprobeEmptyAfter(misses: p.probeMisses))
@@ -168,6 +217,9 @@ final class AppModel {
         let now = Date()
         let todo = follows.people.filter { Self.needsProbe($0, now: now) }.map { ($0.id, $0.site, $0.feed) }
         guard !todo.isEmpty else { return }
+        follows.batch {
+            for (key, _, _) in todo { follows.update(key) { $0.lastProbeAttempt = now } }
+        }
         let loader = self.loader
         var pending: [PersonProfile] = []
         func flush() {
@@ -224,6 +276,8 @@ final class AppModel {
     /// A call that arrives while a refresh is running joins it and asks for one more pass (forced if any caller forced),
     /// so nothing is dropped.
     func refreshAll(force: Bool) async {
+        // Nothing is stale: don't start a pass, and don't ask a running one for another.
+        if !force && !hasStaleFeed() { return }
         if let running = refreshTask {
             needsRerun = true
             rerunForce = rerunForce || force
@@ -249,6 +303,15 @@ final class AppModel {
         await task.value
     }
 
+    /// True when any followed feed has not been fetched in the last 30 minutes (or not yet this session).
+    private func hasStaleFeed() -> Bool {
+        let now = Date()
+        for url in follows.people.compactMap(\.feed) {
+            guard let f = feeds[url], now.timeIntervalSince(f.fetchedAt) < Refresher.staleAfter else { return true }
+        }
+        return false
+    }
+
     /// Returns true when the pass hit the deadline.
     private func refreshOnce(force: Bool) async -> Bool {
         let urls = follows.people.compactMap(\.feed)
@@ -263,6 +326,7 @@ final class AppModel {
             result = cached
         }
         feeds = result ?? [:]
+        feedsVersion += 1
         follows.batch {
             for p in follows.people {
                 guard let u = p.feed, let newest = feeds[u]?.items.compactMap(\.date).max() else { continue }

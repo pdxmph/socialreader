@@ -20,6 +20,8 @@ struct SocialReaderApp: App {
 struct RootView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.scenePhase) private var scenePhase
+    /// The first `.active` is the launch, which `.task` covers.
+    @State private var sawLaunchActive = false
 
     var body: some View {
         Group {
@@ -38,8 +40,9 @@ struct RootView: View {
             await model.refreshAll(force: false)
         }
         // Coming back to the foreground; the first launch is covered by `.task`.
-        .onChange(of: scenePhase) { _, phase in
+        .onChange(of: scenePhase, initial: true) { _, phase in
             guard phase == .active else { return }
+            guard sawLaunchActive else { sawLaunchActive = true; return }
             Task {
                 model.resume()
                 await model.refreshAll(force: false)
