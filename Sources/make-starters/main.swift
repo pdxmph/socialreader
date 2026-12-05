@@ -11,8 +11,8 @@ guard CommandLine.arguments.count == 2, let opmlURL = URL(string: CommandLine.ar
 
 let fetcher = ReaderCore.makeFetcher()
 let fetched = await fetcher.get(opmlURL)
-guard let body = fetched.body, let text = String(data: body, encoding: .utf8), let doc = OPML.parse(text) else {
-    log("could not read or parse \(opmlURL)")
+guard fetched.status == 200, let body = fetched.body, let text = String(data: body, encoding: .utf8), let doc = OPML.parse(text) else {
+    log("could not read or parse \(opmlURL) (HTTP \(fetched.status))")
     exit(1)
 }
 struct Candidate: Sendable { let name: String; let site: URL?; let feed: URL? }
@@ -34,19 +34,15 @@ let all: [Starters.Entry] = await withTaskGroup(of: Starters.Entry?.self) { grou
                 log("skip (path-based or no site): \(e.name)")
                 return nil
             }
-            let p = await Prober.probe(origin, using: fetcher)
+            let profile = await PersonLoader(fetcher: fetcher).load(key, site: origin, knownFeed: e.feed)
             var files: [String] = []
-            if p.about != nil { files.append("about") }
-            if p.following != nil { files.append("following") }
-            if p.contact != nil { files.append("contact") }
-            log("\(files.isEmpty ? "drop" : "keep") \(origin.host() ?? origin.absoluteString) (\(e.name)) \(files)")
-            guard !files.isEmpty else { return nil }
-            var name = e.name
-            if let about = p.about {
-                let meta = FrontMatter.split(about).meta
-                if let t = (meta["title"] ?? meta["name"])?.trimmingCharacters(in: .whitespacesAndNewlines), !t.isEmpty { name = t }
-            }
-            return Starters.Entry(name: name, site: origin, feed: p.feedURL ?? e.feed, files: files)
+            if profile.files.contains(.about) { files.append("about") }
+            if profile.files.contains(.following) { files.append("following") }
+            if profile.files.contains(.contact) { files.append("contact") }
+            let keep = !files.isEmpty && !profile.unreachable
+            log("\(keep ? "keep" : "drop") \(origin.host() ?? origin.absoluteString) (\(profile.name)) \(files)")
+            guard keep else { return nil }
+            return Starters.Entry(name: profile.name, site: origin, feed: profile.feed ?? e.feed, files: files)
         }
         return true
     }

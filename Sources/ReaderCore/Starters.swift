@@ -1,6 +1,6 @@
 import Foundation
 
-/// The built-in "Just look around" list: people whose sites publish all three SocialSpec files.
+/// The built-in "Just look around" list: people whose sites publish at least one SocialSpec file.
 /// Shipped as a data file (`starters.json`), so it can be replaced without a code change.
 public enum Starters {
     /// One entry of `starters.json`.

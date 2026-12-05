@@ -11,7 +11,7 @@ Rule: the tool probes each entry's site origin (skipping path-based hosts) and k
 
 ## Sites (1)
 
-- mike.puddingtime.org: https://mike.puddingtime.org (about, following, contact)
+- Mike Hall: https://mike.puddingtime.org (about, following, contact)
 
 None of the other 32 sites in the following list publish any of the three files.
 
