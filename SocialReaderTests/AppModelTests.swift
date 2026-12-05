@@ -294,32 +294,37 @@ struct AppModelTests {
         #expect(f.count(feed) == 2)
     }
 
+    /// Waits until the first refresh has really started, so the next call is a joiner (a bare `yield` can lose that race).
+    private func waitUntilRefreshing(_ m: AppModel) async {
+        for _ in 0..<200 where !m.isRefreshing { try? await Task.sleep(for: .milliseconds(10)) }
+    }
+
     @Test func joinerStopsWaitingAtTheDeadline() async throws {
         let feed = "https://bob.example/feed.xml"
-        let f = TableFetcher([feed: rss("Bob")], delays: [feed: .milliseconds(250)])
-        let m = model(f, deadline: .milliseconds(300))
+        let f = TableFetcher([feed: rss("Bob")], delays: [feed: .seconds(1)])
+        let m = model(f, deadline: .milliseconds(1500))
         var bob = person("https://bob.example", name: "Bob", files: [.about]); bob.feed = URL(string: feed); bob.probedAt = Date()
         m.follows.follow(bob)
         let clock = ContinuousClock()
         let start = clock.now
         let first = Task { await m.refreshAll(force: false); return clock.now - start }
-        await Task.yield()
+        await waitUntilRefreshing(m)
         let joinerStart = clock.now
-        await m.refreshAll(force: true)           // pass 1 (250 ms) + forced pass 2 (250 ms) = 500 ms
+        await m.refreshAll(force: true)           // pass 1 (1 s) + forced pass 2 (1 s) = 2 s
         let joinerWaited = clock.now - joinerStart
         let firstTook = await first.value
-        #expect(joinerWaited < firstTook)         // gave up at the 300 ms deadline, before the loop finished
-        #expect(joinerWaited < .milliseconds(450))
+        #expect(joinerWaited < firstTook)         // gave up at the 1.5 s deadline, before the loop finished
+        #expect(joinerWaited < .milliseconds(1800))
     }
 
     @Test func noRerunAfterAPassThatTimedOut() async throws {
         let feed = "https://bob.example/feed.xml"
-        let f = TableFetcher([feed: rss("Bob")], delays: [feed: .milliseconds(500)])
-        let m = model(f, deadline: .milliseconds(100))
+        let f = TableFetcher([feed: rss("Bob")], delays: [feed: .seconds(1)])
+        let m = model(f, deadline: .milliseconds(400))
         var bob = person("https://bob.example", name: "Bob", files: [.about]); bob.feed = URL(string: feed); bob.probedAt = Date()
         m.follows.follow(bob)
         let first = Task { await m.refreshAll(force: false) }
-        await Task.yield()
+        await waitUntilRefreshing(m)
         await m.refreshAll(force: true)
         await first.value
         #expect(f.count(feed) == 1)
@@ -371,5 +376,56 @@ struct AppModelTests {
         _ = seed(m, "https://b.example", name: "B", probedAt: Date().addingTimeInterval(-3600))   // no files, but probed an hour ago
         m.resume()
         #expect(m.probeTask == nil)
+    }
+
+    // MARK: backoff and names
+
+    @Test func noFilesBackoffIsOneThenThreeThenSevenDays() {
+        func p(misses: Int?, ageDays: Double) -> Person {
+            var q = person("https://bob.example", name: "Bob"); q.probedAt = days(ageDays); q.probeMisses = misses; return q
+        }
+        let now = Date()
+        #expect(!AppModel.needsProbe(p(misses: 1, ageDays: 0.5), now: now))
+        #expect(AppModel.needsProbe(p(misses: 1, ageDays: 1.5), now: now))
+        #expect(AppModel.needsProbe(p(misses: nil, ageDays: 1.5), now: now))      // old data: one day
+        #expect(!AppModel.needsProbe(p(misses: 2, ageDays: 2), now: now))
+        #expect(AppModel.needsProbe(p(misses: 2, ageDays: 3.5), now: now))
+        #expect(!AppModel.needsProbe(p(misses: 3, ageDays: 6), now: now))
+        #expect(AppModel.needsProbe(p(misses: 3, ageDays: 7.5), now: now))
+        #expect(!AppModel.needsProbe(p(misses: 9, ageDays: 6), now: now))        // stays at seven
+    }
+
+    @Test func recordCountsMissesAndResetsWhenFilesAreFound() throws {
+        let m = model([:])
+        let key = seed(m, "https://bob.example", name: "Bob")
+        func misses() -> Int? { m.follows.people.first { $0.id == key }?.probeMisses }
+        m.record(profile("https://bob.example", name: "bob.example", fromProfile: false, files: []))
+        #expect(misses() == 1)
+        m.record(profile("https://bob.example", name: "bob.example", fromProfile: false, files: []))
+        #expect(misses() == 2)
+        m.record(profile("https://bob.example", name: "Bob", fromProfile: true, files: [.about]))
+        #expect((misses() ?? 0) == 0)
+    }
+
+    @Test func oldFollowDataWithoutProbeMissesStillDecodes() throws {
+        let p = person("https://bob.example", name: "Bob")
+        var json = try JSONSerialization.jsonObject(with: JSONEncoder().encode(p)) as! [String: Any]
+        json["probeMisses"] = nil
+        let back = try JSONDecoder().decode(Person.self, from: JSONSerialization.data(withJSONObject: json))
+        #expect(back.probeMisses == nil)
+    }
+
+    @Test func recordFixesAHostNameOnAProbedPersonFromAProfileName() throws {
+        let m = model([:])
+        let key = seed(m, "https://bob.example", name: "bob.example", files: [], probedAt: Date())
+        m.record(profile("https://bob.example", name: "Robert Real", fromProfile: true))
+        #expect(m.follows.people.first { $0.id == key }?.name == "Robert Real")
+        let key2 = seed(m, "https://cy.example", name: "", files: [], probedAt: Date())
+        m.record(profile("https://cy.example", name: "Cy Real", fromProfile: true))
+        #expect(m.follows.people.first { $0.id == key2 }?.name == "Cy Real")
+        // a feed title never replaces it
+        let key3 = seed(m, "https://di.example", name: "di.example", files: [], probedAt: Date())
+        m.record(profile("https://di.example", name: "Di's Feed", fromProfile: false))
+        #expect(m.follows.people.first { $0.id == key3 }?.name == "di.example")
     }
 }

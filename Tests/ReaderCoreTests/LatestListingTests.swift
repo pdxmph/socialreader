@@ -1,0 +1,87 @@
+import Testing
+import Foundation
+@testable import ReaderCore
+
+struct LatestListingTests {
+    static func person(_ host: String, name: String, feed: Bool = true) -> Person {
+        let site = URL(string: "https://\(host)")!
+        return Person(id: PersonKey(site: site)!, name: name, site: site,
+                      feed: feed ? URL(string: "https://\(host)/feed.xml") : nil)
+    }
+
+    static func feed(_ p: Person, _ items: [CachedItem], error: String? = nil) -> (URL, CachedFeed) {
+        (p.feed!, CachedFeed(url: p.feed!, etag: nil, lastModified: nil, fetchedAt: Date(), items: items, lastError: error))
+    }
+
+    static func item(_ id: String, title: String? = "T", summary: String? = nil, at t: Double? = nil, url: String? = "https://x.example/a") -> CachedItem {
+        CachedItem(id: id, title: title, url: url.flatMap { URL(string: $0) },
+                   date: t.map { Date(timeIntervalSince1970: $0) }, summary: summary, contentHTML: nil)
+    }
+
+    @Test func ordersNewestFirstAcrossPeopleWithUndatedLast() {
+        let a = Self.person("a.example", name: "Ann"), b = Self.person("b.example", name: "Bo")
+        let feeds = Dictionary(uniqueKeysWithValues: [
+            Self.feed(a, [Self.item("1", title: "old", at: 100), Self.item("u", title: "undated")]),
+            Self.feed(b, [Self.item("2", title: "new", at: 200)])])
+        let l = latestListing(feeds, people: [a, b])
+        #expect(l.rows.map(\.headline) == ["new", "old", "undated"])
+        #expect(l.rows.map(\.personName) == ["Bo", "Ann", "Ann"])
+        #expect(l.rows[0].person == b.id)
+        #expect(l.rows[0].feedItemID == "2")
+    }
+
+    @Test func titleFallsBackToTheSummaryAndThenToUntitled() {
+        let a = Self.person("a.example", name: "Ann")
+        let feeds = Dictionary(uniqueKeysWithValues: [Self.feed(a, [
+            Self.item("1", title: "Real", summary: "Body text here", at: 3),
+            Self.item("2", title: "  ", summary: "Just a short note\nwith more", at: 2),
+            Self.item("3", title: nil, summary: nil, at: 1)])])
+        let rows = latestListing(feeds, people: [a]).rows
+        #expect(rows[0].headline == "Real")
+        #expect(rows[0].excerpt == "Body text here")
+        #expect(rows[1].headline == "Just a short note with more")
+        #expect(rows[1].excerpt == nil)            // the summary is already the headline
+        #expect(rows[2].headline == "Untitled post")
+    }
+
+    @Test func excerptStripsTagsAndCollapsesWhitespaceAndTruncates() {
+        let a = Self.person("a.example", name: "Ann")
+        let long = String(repeating: "word ", count: 100)
+        let feeds = Dictionary(uniqueKeysWithValues: [Self.feed(a, [
+            Self.item("1", summary: "<p>Hello   <b>there</b>\n\nfriend</p>", at: 2),
+            Self.item("2", summary: long, at: 1)])])
+        let rows = latestListing(feeds, people: [a]).rows
+        #expect(rows[0].excerpt == "Hello there friend")
+        #expect(rows[1].excerpt!.count <= LatestRow.excerptLimit + 1)
+        #expect(rows[1].excerpt!.hasSuffix("…"))
+    }
+
+    @Test func itemsWithoutAURLStillListButCannotBeOpened() {
+        let a = Self.person("a.example", name: "Ann")
+        let feeds = Dictionary(uniqueKeysWithValues: [Self.feed(a, [Self.item("1", at: 1, url: nil)])])
+        #expect(latestListing(feeds, people: [a]).rows.first?.url == nil)
+    }
+
+    @Test func unreachableFeedsAreListedByHostInFollowOrder() {
+        let a = Self.person("a.example", name: "Ann"), b = Self.person("b.example", name: "Bo")
+        let c = Self.person("c.example", name: "Cy"), d = Self.person("d.example", name: "Di", feed: false)
+        let feeds = Dictionary(uniqueKeysWithValues: [
+            Self.feed(a, [Self.item("1", at: 1)], error: "Couldn't reach a.example"),   // stale items still show
+            Self.feed(b, [Self.item("2", at: 2)]),
+            Self.feed(c, [], error: "boom")])
+        let l = latestListing(feeds, people: [a, b, c, d])
+        #expect(l.unreachable == ["a.example", "c.example"])
+        #expect(l.rows.count == 2)
+        #expect(l.unreachableLine == "Couldn't reach: a.example, c.example")
+    }
+
+    @Test func unreachableLineCollapsesToACountPastThree() {
+        let ps = (1...4).map { Self.person("h\($0).example", name: "P\($0)") }
+        let feeds = Dictionary(uniqueKeysWithValues: ps.map { Self.feed($0, [], error: "x") })
+        let l = latestListing(feeds, people: ps)
+        #expect(l.unreachableLine == "Couldn't reach 4 feeds")
+        let three = latestListing(feeds, people: Array(ps.prefix(3)))
+        #expect(three.unreachableLine == "Couldn't reach: h1.example, h2.example, h3.example")
+        #expect(latestListing([:], people: ps).unreachableLine == nil)
+    }
+}

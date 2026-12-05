@@ -22,10 +22,13 @@ public struct Person: Codable, Sendable, Identifiable, Hashable {
     public var addedAt: Date
     /// When the SocialSpec probe last ran; nil if it never has.
     public var probedAt: Date?
+    /// Probes in a row that found no SocialSpec file; nil (or 0) for old data and for people who have files.
+    public var probeMisses: Int?
 
     public init(id: PersonKey, name: String, site: URL, feed: URL? = nil, files: SocialFiles = [],
                 lastVisited: Date? = nil, newestPost: Date? = nil, addedAt: Date = Date(), probedAt: Date? = nil,
-                summary: String? = nil) {
+                summary: String? = nil, probeMisses: Int? = nil) {
+        self.probeMisses = probeMisses
         self.summary = summary
         self.id = id; self.name = name; self.site = site; self.feed = feed; self.files = files
         self.lastVisited = lastVisited; self.newestPost = newestPost; self.addedAt = addedAt; self.probedAt = probedAt

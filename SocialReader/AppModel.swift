@@ -8,7 +8,14 @@ import SocialSpecCore
 final class AppModel {
     static let noProfileTitle = "No SocialSpec profile yet"
     static let reprobeAfter: TimeInterval = 7 * 86_400
-    static let reprobeEmptyAfter: TimeInterval = 86_400
+    /// How long to wait before probing someone with no SocialSpec files again: 1, then 3, then 7 days.
+    static func reprobeEmptyAfter(misses: Int?) -> TimeInterval {
+        switch misses ?? 0 {
+        case ...1: return 86_400
+        case 2: return 3 * 86_400
+        default: return 7 * 86_400
+        }
+    }
     static let probeConcurrency = 6
 
     let follows: FollowStore
@@ -149,11 +156,11 @@ final class AppModel {
         startProbing()
     }
 
-    /// Never probed; probed over a week ago; or probed without finding any file, over a day ago.
+    /// Never probed; probed over a week ago; or probed without finding any file, once the backoff has passed.
     static func needsProbe(_ p: Person, now: Date) -> Bool {
         guard let at = p.probedAt else { return true }
         let age = now.timeIntervalSince(at)
-        return age > reprobeAfter || (p.files.isEmpty && age > reprobeEmptyAfter)
+        return age > reprobeAfter || (p.files.isEmpty && age > reprobeEmptyAfter(misses: p.probeMisses))
     }
 
     /// Fills in name, files, feed and probedAt for everyone not yet probed, six at a time.
@@ -187,17 +194,22 @@ final class AppModel {
     }
 
     /// Writes what a probe learned into the follow list. An unreachable probe changes nothing, so it is retried.
-    /// The name is only replaced while the person is unprobed, and a feed title or host never overwrites a real name.
+    /// A profile name (about.md or contact card) replaces an unprobed person's name, or an empty or host-only one;
+    /// a feed title or host never overwrites a real name.
     func record(_ profile: PersonProfile) {
         guard !profile.unreachable else { return }
         let host = profile.site.host(percentEncoded: false) ?? profile.key.raw
         follows.update(profile.key) { p in
-            if p.probedAt == nil {
-                if profile.nameFromProfile {
-                    p.name = profile.name
-                } else if p.name.isEmpty || p.name == host {
-                    p.name = profile.name
-                }
+            let placeholder = p.name.isEmpty || p.name == host
+            if profile.nameFromProfile {
+                if p.probedAt == nil || placeholder { p.name = profile.name }
+            } else if p.probedAt == nil && placeholder {
+                p.name = profile.name
+            }
+            if profile.files.isEmpty && p.files.isEmpty {
+                p.probeMisses = (p.probeMisses ?? 0) + 1
+            } else if !profile.files.isEmpty {
+                p.probeMisses = nil
             }
             if let s = profile.summary { p.summary = s }
             p.files.formUnion(profile.files)

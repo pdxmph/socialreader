@@ -19,6 +19,7 @@ struct SocialReaderApp: App {
 /// Onboarding until there is someone to read, then the three tabs.
 struct RootView: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         Group {
@@ -35,6 +36,14 @@ struct RootView: View {
         .task {
             model.resume()
             await model.refreshAll(force: false)
+        }
+        // Coming back to the foreground; the first launch is covered by `.task`.
+        .onChange(of: scenePhase) { _, phase in
+            guard phase == .active else { return }
+            Task {
+                model.resume()
+                await model.refreshAll(force: false)
+            }
         }
     }
 }
