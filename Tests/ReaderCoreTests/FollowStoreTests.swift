@@ -1,0 +1,99 @@
+import Testing
+import Foundation
+import SocialSpecCore
+@testable import ReaderCore
+
+@MainActor
+struct FollowStoreTests {
+    static func tempDir() -> URL {
+        FileManager.default.temporaryDirectory.appendingPathComponent("follow-\(UUID().uuidString)")
+    }
+
+    static func fixture() throws -> String {
+        let url = try #require(Bundle.module.url(forResource: "big-following", withExtension: "opml", subdirectory: "Fixtures"))
+        return try String(contentsOf: url, encoding: .utf8)
+    }
+
+    // Fixture: 320 outlines = 200 unique sites + 30 exact dupes + 20 case/www dupes + 30 feed-only (unique)
+    // + 20 medium (unique) + 10 medium same-user dupes + 5 shared-feed dupes + 5 invalid (ftp feed, no htmlUrl).
+    @Test func importBigListDedupes() throws {
+        let text = try Self.fixture()
+        let store = FollowStore(directory: Self.tempDir())
+        let t0 = ContinuousClock.now
+        let r = store.importOPML(text)
+        #expect(ContinuousClock.now - t0 < .milliseconds(500))
+        #expect(r == ImportResult(added: 250, skippedDuplicates: 65, skippedInvalid: 5))
+        #expect(store.people.count == 250)
+        #expect(store.people.contains { $0.id.raw == "nohtml3.example" })
+        #expect(store.people.filter { $0.id.raw.hasPrefix("medium.com/") }.count == 20)
+        #expect(store.people.allSatisfy { $0.files.isEmpty && $0.probedAt == nil })
+    }
+
+    @Test func importIsMerge() throws {
+        let text = try Self.fixture()
+        let store = FollowStore(directory: Self.tempDir())
+        _ = store.importOPML(text)
+        let again = store.importOPML(text)
+        #expect(again.added == 0)
+        #expect(store.people.count == 250)
+    }
+
+    @Test func persistsAcrossInstances() throws {
+        let dir = Self.tempDir()
+        let a = FollowStore(directory: dir)
+        _ = a.importOPML(try Self.fixture())
+        let key = try #require(PersonKey(site: URL(string: "https://site1.example/")!))
+        let when = Date(timeIntervalSince1970: 1_700_000_000)
+        a.markVisited(key, at: when)
+        let b = FollowStore(directory: dir)
+        #expect(b.people.count == 250)
+        #expect(b.people.first { $0.id == key }?.lastVisited == when)
+    }
+
+    @Test func corruptFileStartsEmpty() throws {
+        let dir = Self.tempDir()
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        try Data("{not json".utf8).write(to: dir.appendingPathComponent("follows.json"))
+        let store = FollowStore(directory: dir)
+        #expect(store.people.isEmpty)
+    }
+
+    @Test func followAndUnfollow() throws {
+        let store = FollowStore(directory: Self.tempDir())
+        let site = URL(string: "https://a.example/")!
+        let key = try #require(PersonKey(site: site))
+        store.follow(Person(id: key, name: "A", site: site))
+        store.follow(Person(id: key, name: "A2", site: site))
+        #expect(store.people.count == 1)
+        store.unfollow(key)
+        #expect(store.people.isEmpty)
+    }
+
+    @Test func exportRoundTrips() throws {
+        let store = FollowStore(directory: Self.tempDir())
+        _ = store.importOPML(try Self.fixture())
+        let xml = FollowSpecExport.opml(store.people, title: "Mine")
+        let doc = try #require(OPML.parse(xml))
+        #expect(doc.title == "Mine")
+        let entries = doc.groups.flatMap(\.entries)
+        #expect(entries.count == store.people.count)
+        for (e, p) in zip(entries, store.people) {
+            #expect(e.name == p.name); #expect(e.site == p.site); #expect(e.feed == p.feed)
+        }
+        #expect(xml.components(separatedBy: "<outline ").count - 1 == entries.count)
+        #expect(xml.components(separatedBy: "type=\"rss\"").count - 1 == entries.count)
+    }
+
+    @Test func exportEscapesXML() throws {
+        let site = URL(string: "https://a.example/")!
+        let p = Person(id: PersonKey(site: site)!, name: "Tom & \"Jerry\" <x> it's", site: site,
+                       feed: URL(string: "https://a.example/feed?a=1&b=2"))
+        let xml = FollowSpecExport.opml([p], title: "A & B")
+        #expect(xml.contains("Tom &amp; &quot;Jerry&quot; &lt;x&gt; it&apos;s"))
+        let doc = try #require(OPML.parse(xml))
+        let e = try #require(doc.groups.first?.entries.first)
+        #expect(e.name == p.name)
+        #expect(e.feed == p.feed)
+        #expect(doc.title == "A & B")
+    }
+}

@@ -1,0 +1,79 @@
+import Foundation
+import Observation
+import SocialSpecCore
+
+public struct ImportResult: Sendable, Equatable {
+    public let added: Int
+    public let skippedDuplicates: Int
+    public let skippedInvalid: Int
+}
+
+/// The device-local following list, persisted as `follows.json` under `directory`.
+@MainActor @Observable
+public final class FollowStore {
+    public private(set) var people: [Person] = []
+    private let fileURL: URL
+
+    public init(directory: URL) {
+        fileURL = directory.appendingPathComponent("follows.json")
+        // A missing or corrupt file starts empty.
+        if let data = try? Data(contentsOf: fileURL),
+           let loaded = try? Self.decoder.decode([Person].self, from: data) {
+            people = loaded
+        }
+    }
+
+    public func follow(_ p: Person) {
+        guard !people.contains(where: { $0.id == p.id }) else { return }
+        people.append(p)
+        try? save()
+    }
+
+    public func unfollow(_ key: PersonKey) {
+        people.removeAll { $0.id == key }
+        try? save()
+    }
+
+    public func markVisited(_ key: PersonKey, at date: Date) {
+        guard let i = people.firstIndex(where: { $0.id == key }) else { return }
+        people[i].lastVisited = date
+        try? save()
+    }
+
+    /// Merge an OPML list into the store. Key: `htmlUrl`, else the feed's origin; dedupe by key, then feed URL.
+    public func importOPML(_ text: String) -> ImportResult {
+        guard let doc = OPML.parse(text) else { return ImportResult(added: 0, skippedDuplicates: 0, skippedInvalid: 0) }
+        var keys = Set(people.map(\.id))
+        var feeds = Set(people.compactMap { $0.feed?.absoluteString })
+        var added = 0, dupes = 0, invalid = 0
+        let now = Date()
+        for entry in doc.groups.flatMap(\.entries) {
+            guard let site = entry.site, let key = PersonKey(site: site) else { invalid += 1; continue }
+            if keys.contains(key) || (entry.feed.map { feeds.contains($0.absoluteString) } ?? false) { dupes += 1; continue }
+            keys.insert(key)
+            if let f = entry.feed { feeds.insert(f.absoluteString) }
+            people.append(Person(id: key, name: entry.name, site: site, feed: entry.feed, addedAt: now))
+            added += 1
+        }
+        if added > 0 { try? save() }
+        return ImportResult(added: added, skippedDuplicates: dupes, skippedInvalid: invalid)
+    }
+
+    public func save() throws {
+        try FileManager.default.createDirectory(at: fileURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let data = try Self.encoder.encode(people)
+        try data.write(to: fileURL, options: .atomic)
+    }
+
+    private static let encoder: JSONEncoder = {
+        let e = JSONEncoder()
+        e.dateEncodingStrategy = .iso8601
+        e.outputFormatting = [.sortedKeys]
+        return e
+    }()
+    private static let decoder: JSONDecoder = {
+        let d = JSONDecoder()
+        d.dateDecodingStrategy = .iso8601
+        return d
+    }()
+}

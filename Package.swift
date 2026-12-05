@@ -26,6 +26,6 @@ let package = Package(
             ]
         ),
         .executableTarget(name: "make-starters", dependencies: ["ReaderCore"]),
-        .testTarget(name: "ReaderCoreTests", dependencies: ["ReaderCore"]),
+        .testTarget(name: "ReaderCoreTests", dependencies: ["ReaderCore"], resources: [.copy("Fixtures")]),
     ]
 )
