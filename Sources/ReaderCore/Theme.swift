@@ -23,6 +23,20 @@ public enum ThemeError: Error, Equatable, Sendable {
     case fetchFailed
 }
 
+public extension ThemeError {
+    /// What to tell the person, in plain words.
+    var message: String {
+        switch self {
+        case .tooLarge: return "That theme is too big (over 100 KB)."
+        case .importNotAllowed: return "Themes can't load other stylesheets."
+        case .remoteURLNotAllowed:
+            return "Themes can't load files from the web. Images and fonts have to be inline (data: URLs)."
+        case .invalidMarkup: return "That theme has markup in it that a stylesheet can't have."
+        case .fetchFailed: return "Couldn't fetch that theme."
+        }
+    }
+}
+
 /// Enforces the rule that a theme may not load anything: no `@import`, no `url(` except `url(data:`, at most 100 KB.
 /// The check runs on a normalised copy (comments removed, CSS escapes decoded, lower-cased), so `\75rl(` and
 /// `u/**/rl(` don't get past it. The CSP on the page is the second wall; this is the first.

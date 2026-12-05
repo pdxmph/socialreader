@@ -31,6 +31,8 @@ targets:
     platform: iOS
     sources:
       - path: SocialReader
+      - path: docs/themes.md       # "Write your own theme" shows this file
+        buildPhase: resources
     dependencies:
       - package: ReaderCore
         product: ReaderCore

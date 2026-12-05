@@ -499,3 +499,24 @@ struct ImportFollowingTests {
         #expect(await model.importFollowing(fromText: "not a url") == "That doesn't look like a web address.")
     }
 }
+
+@MainActor
+struct ImportFollowingTests {
+    @Test func importsAndReportsAddedAndSkipped() async {
+        let f = TableFetcher(["https://x.example/following.opml": opml])
+        let model = AppModel(fetcher: f, directory: tempDir(), extractor: NoExtractor(), startersURL: nil)
+        model.follows.follow(person("https://bob.example", name: "Bob"))
+        let msg = await model.importFollowing(fromText: "x.example/following.opml")
+        #expect(msg == "Added 1, skipped 1")
+        #expect(model.follows.people.count == 2)
+        #expect(SettingsView.peopleCount(1) == "1 person")
+        #expect(SettingsView.peopleCount(2) == "2 people")
+    }
+
+    @Test func plainMessagesOnFailure() async {
+        let f = TableFetcher([:])
+        let model = AppModel(fetcher: f, directory: tempDir(), extractor: NoExtractor(), startersURL: nil)
+        #expect(await model.importFollowing(fromText: "nope.example/x.opml") == "Couldn't fetch that list.")
+        #expect(await model.importFollowing(fromText: "not a url") == "That doesn't look like a web address.")
+    }
+}

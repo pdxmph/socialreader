@@ -22,6 +22,7 @@ struct PersonView: View {
     @State private var pushedReading: ReadingDestination?
     @State private var safariURL: SafariItem?
     @State private var contact: ContactItem?
+    @State private var showTheme = false
 
     var body: some View {
         content
@@ -32,6 +33,7 @@ struct PersonView: View {
             .navigationDestination(item: $pushedReading) { ReadingView(destination: $0) }
             .sheet(item: $safariURL) { SafariView(url: $0.url).ignoresSafeArea() }
             .sheet(item: $contact) { ContactSheet(contact: $0.contact).ignoresSafeArea() }
+            .sheet(isPresented: $showTheme) { ThemeSheet().presentationDetents([.medium, .large]) }
             .task(id: key) {
                 app.follows.markVisited(key, at: .now)
                 // Popping back to this page re-runs the task; keep what is on screen (and its scroll position).
@@ -80,6 +82,9 @@ struct PersonView: View {
 
     @ToolbarContentBuilder private var toolbar: some ToolbarContent {
         if case .loaded(let profile, _) = model.state {
+            ToolbarItem(placement: .primaryAction) {
+                Button("Theme and text size", systemImage: "textformat.size") { showTheme = true }
+            }
             if profile.contact != nil {
                 ToolbarItem(placement: .primaryAction) {
                     Button("Add to Contacts", systemImage: "person.crop.circle.badge.plus") {

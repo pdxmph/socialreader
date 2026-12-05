@@ -184,6 +184,33 @@ final class AppModel {
         "Added \(r.added), skipped \(r.skippedDuplicates + r.skippedInvalid)"
     }
 
+    // MARK: Importing
+
+    /// Merges a following list from a URL (a bare host works too). Returns what to tell the person.
+    func importFollowing(fromText text: String) async -> String {
+        let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !t.isEmpty, !t.contains(" "), let url = URL(string: t.contains("://") ? t : "https://" + t),
+              ["http", "https"].contains(url.scheme?.lowercased() ?? ""), url.host() != nil else {
+            return "That doesn't look like a web address."
+        }
+        let fetcher = self.fetcher
+        let r = await Deadline.run(refreshDeadline) { await fetcher.get(url, headers: ["Accept": "text/x-opml, text/xml, */*;q=0.5"]) }
+        guard let r, (200..<300).contains(r.status), let body = r.text else { return "Couldn't fetch that list." }
+        let result = follows.importOPML(body)
+        if result.added == 0 && result.skippedDuplicates == 0 && result.skippedInvalid == 0 {
+            return "Couldn't find any sites in that file."
+        }
+        if result.added > 0 {
+            resume()
+            Task { await refreshAll(force: false) }
+        }
+        return Self.importSummary(result)
+    }
+
+    static func importSummary(_ r: ImportResult) -> String {
+        "Added \(r.added), skipped \(r.skippedDuplicates + r.skippedInvalid)"
+    }
+
     // MARK: Probing
 
     private func startProbing() {

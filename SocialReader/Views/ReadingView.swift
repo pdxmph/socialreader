@@ -46,7 +46,7 @@ struct ReadingView: View {
                 SafariView(url: $0.url, entersReaderIfAvailable: true).ignoresSafeArea()
             }
             .sheet(isPresented: $showTheme) {
-                ReadingThemeSheet().presentationDetents([.medium])
+                ThemeSheet().presentationDetents([.medium, .large])
             }
             .task(id: TaskID(destination: destination, attempt: attempt)) { await load() }
     }
@@ -161,39 +161,5 @@ struct ReadingView: View {
               let cached = await app.cache.get(feed) else { return nil }
         if let id = destination.feedItemID, let item = cached.items.first(where: { $0.id == id }) { return item }
         return cached.items.first { $0.url == destination.url }
-    }
-}
-
-/// The theme picker and the text size, in one small sheet. (Task 15 grows this into the full sheet.)
-struct ReadingThemeSheet: View {
-    @Environment(AppModel.self) private var app
-    @Environment(\.dismiss) private var dismiss
-
-    var body: some View {
-        @Bindable var themes = app.themes
-        NavigationStack {
-            Form {
-                Section("Theme") {
-                    Picker("Theme", selection: Binding(get: { themes.current.id }, set: { id in
-                        if let t = themes.themes.first(where: { $0.id == id }) { themes.current = t }
-                    })) {
-                        ForEach(themes.themes, id: \.id) { Text($0.name).tag($0.id) }
-                    }
-                    .pickerStyle(.inline).labelsHidden()
-                }
-                Section("Text size") {
-                    HStack {
-                        Image(systemName: "textformat.size.smaller")
-                        Slider(value: $themes.fontScale, in: 0.8...1.6) { editing in
-                            if !editing { themes.commitFontScale() }
-                        }
-                        Image(systemName: "textformat.size.larger")
-                    }
-                }
-            }
-            .navigationTitle("Appearance")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
-        }
     }
 }
