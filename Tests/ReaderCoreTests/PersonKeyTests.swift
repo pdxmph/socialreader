@@ -108,6 +108,18 @@ import Foundation
         #expect(!PersonKey.isLocalHost("cdn.example"))
     }
 
+    @Test func multicastAndBroadcastAreLocal() {
+        for h in ["224.0.0.1", "224.0.0.251", "239.255.255.250", "232.1.2.3", "255.255.255.255", "::ffff:224.0.0.1",
+                  "[::ffff:255.255.255.255]"] {
+            #expect(PersonKey.isLocalHost(h), "\(h)")
+        }
+        for h in ["223.255.255.255", "240.0.0.1", "8.8.8.8", "93.184.216.34", "255.255.255.254"] {
+            #expect(!PersonKey.isLocalHost(h), "\(h)")
+        }
+        #expect(PersonKey(site: URL(string: "https://224.0.0.251/")!) == nil)
+        #expect(PersonKey(site: URL(string: "http://255.255.255.255/")!) == nil)
+    }
+
     @Test func codableRoundTrip() throws {
         let k = try #require(key("https://medium.com/@jan"))
         let back = try JSONDecoder().decode(PersonKey.self, from: JSONEncoder().encode(k))

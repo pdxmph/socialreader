@@ -44,7 +44,7 @@ public struct PersonKey: Hashable, Codable, Sendable {
     }
 
     /// True for `localhost`, `*.local`, and IP literals that are loopback, private, link-local or unspecified:
-    /// 127/8, 10/8, 172.16/12, 192.168/16, 169.254/16, 0/8, ::1, ::, fe80::/10, fc00::/7, and IPv4-mapped forms of these.
+    /// 127/8, 10/8, 172.16/12, 192.168/16, 169.254/16, 0/8, multicast 224/4, 255.255.255.255, ::1, ::, fe80::/10, fc00::/7, and IPv4-mapped forms of these.
     /// Takes a bare host, with or without IPv6 brackets or a trailing dot.
     public static func isLocalHost(_ host: String) -> Bool {
         var h = host.lowercased()
@@ -69,6 +69,8 @@ public struct PersonKey: Hashable, Codable, Sendable {
 
     private static func isLocalIPv4(_ a: UInt32) -> Bool {
         let first = a >> 24, second = (a >> 16) & 0xff
+        if a == 0xFFFF_FFFF { return true }          // limited broadcast
+        if (224...239).contains(first) { return true } // multicast, 224.0.0.0/4
         switch first {
         case 0, 10, 127: return true
         case 172: return (16...31).contains(second)

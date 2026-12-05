@@ -28,6 +28,8 @@ struct PersonView: View {
     @State private var contact: ContactItem?
     @State private var showTheme = false
     @State private var showPublish = false
+    /// The web view gave up after repeated crashes of its content process.
+    @State private var contentFailed = false
 
     var body: some View {
         content
@@ -64,6 +66,12 @@ struct PersonView: View {
                 Button("Retry") { Task { await model.load(key: key, app: app) } }
                     .buttonStyle(.borderedProminent)
             }
+        case .loaded where contentFailed:
+            ContentUnavailableView {
+                Label("Couldn't display this page", systemImage: "exclamationmark.triangle")
+            } actions: {
+                Button("Retry") { contentFailed = false }.buttonStyle(.borderedProminent)
+            }
         case .loaded(let profile, let posts):
             page(profile, posts)
         }
@@ -83,7 +91,7 @@ struct PersonView: View {
                               router: LinkRouter(known: known),
                               onRoute: { handle($0) }, onAction: { url in
             if let action = Model.action(for: url) { perform(action, profile: profile) }
-        }, zoom: app.themes.fontScale)
+        }, zoom: app.themes.fontScale, onContentFailed: { contentFailed = true })
     }
 
     @ToolbarContentBuilder private var toolbar: some ToolbarContent {

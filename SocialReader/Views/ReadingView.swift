@@ -25,6 +25,8 @@ struct ReadingView: View {
     @State private var safariSheet: SafariItem?
     @State private var safariCover: SafariItem?
     @State private var showTheme = false
+    /// The web view gave up after repeated crashes of its content process; cleared by a new load.
+    @State private var contentFailed = false
 
     enum LoadState {
         case loading
@@ -81,10 +83,11 @@ struct ReadingView: View {
         case .loaded(let page) where page.source == .safari:
             // Safari's own view takes over; the cover's dismissal pops this page.
             ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
-        case .loaded(let page) where page.sanitizeFailed:
+        case .loaded(let page) where page.sanitizeFailed || contentFailed:
             ContentUnavailableView {
                 Label("Couldn't display this page", systemImage: "exclamationmark.triangle")
             } actions: {
+                if contentFailed { Button("Retry") { contentFailed = false; attempt += 1 } }
                 Button("Open in Safari") { safariSheet = SafariItem(url: page.url) }.buttonStyle(.borderedProminent)
             }
         case .loaded(let page):
@@ -101,7 +104,7 @@ struct ReadingView: View {
                               router: LinkRouter(known: known),
                               onRoute: { handle($0) }, onAction: { url in
             if case .safari(let u)? = PersonView.Model.action(for: url) { safariSheet = SafariItem(url: u) }
-        }, zoom: app.themes.fontScale)
+        }, zoom: app.themes.fontScale, onContentFailed: { contentFailed = true })
     }
 
     @ToolbarContentBuilder private var toolbar: some ToolbarContent {
@@ -152,6 +155,7 @@ struct ReadingView: View {
     private func load(_ id: TaskID) async {
         if case .loaded = state, !Self.shouldLoad(id, lastLoaded: loadedID) { return }
         state = .loading
+        contentFailed = false
         let pipeline = app.pipeline
         let item = await feedItem()
         let key = destination.key, url = destination.url

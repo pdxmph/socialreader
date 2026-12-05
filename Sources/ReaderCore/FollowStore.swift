@@ -107,10 +107,14 @@ public final class FollowStore {
         let over = max(0, entries.count - limit)
         for entry in entries.prefix(limit) {
             guard let site = entry.site, let key = PersonKey(site: site) else { invalid += 1; continue }
-            if keys.contains(key) || (entry.feed.map { feeds.contains($0.absoluteString) } ?? false) { dupes += 1; continue }
+            // A public site may still name a feed on the local network; that feed is dropped, the site kept.
+            let feed = entry.feed.flatMap { f in
+                f.host(percentEncoded: false).map { PersonKey.isLocalHost($0) } == false ? f : nil
+            }
+            if keys.contains(key) || (feed.map { feeds.contains($0.absoluteString) } ?? false) { dupes += 1; continue }
             keys.insert(key)
-            if let f = entry.feed { feeds.insert(f.absoluteString) }
-            people.append(Person(id: key, name: entry.name, site: site, feed: entry.feed, addedAt: now))
+            if let f = feed { feeds.insert(f.absoluteString) }
+            people.append(Person(id: key, name: entry.name, site: site, feed: feed, addedAt: now))
             added += 1
         }
         if added > 0 { commit() }

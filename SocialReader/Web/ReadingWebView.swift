@@ -51,6 +51,8 @@ struct ReadingWebView: UIViewRepresentable {
     var onLoadFinished: (() -> Void)? = nil
     /// Text size as a multiple (0.8 to 1.6), applied without reloading the page, so the scroll position stays.
     var zoom: Double = 1
+    /// The page's web content process died more often than a reload can fix; the page can't be shown.
+    var onContentFailed: (() -> Void)? = nil
 
     /// What identifies the loaded document. Zoom is not part of it.
     var loadKey: String { "\(baseURL?.absoluteString ?? "")\u{0}\(html)" }
@@ -83,6 +85,9 @@ struct ReadingWebView: UIViewRepresentable {
         private var pendingRestore: (y: CGFloat, generation: Int)?
         /// Bumped by every load and every user scroll; a restore whose generation is stale stops.
         private var restoreGeneration = 0
+        private var reloadBudget = ReloadBudget()
+        /// Reloads started after a crashed web content process (tests read it).
+        private(set) var reloadsAttempted = 0
 
         /// The web view, once built (tests use it).
         var currentWebView: WKWebView? { webView }
@@ -220,8 +225,15 @@ struct ReadingWebView: UIViewRepresentable {
 
         // MARK: WKNavigationDelegate
 
-        /// WebKit's content process died (memory pressure, a crash): load the page again rather than leave it blank.
+        /// WebKit's content process died (memory pressure, a crash): load the page again rather than leave it blank,
+        /// at most twice per page. After that the page is reported as failed (`onContentFailed`) and left alone.
         func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+            guard let key = loadedKey ?? parent?.loadKey else { return }
+            guard reloadBudget.consume(for: key) else {
+                parent?.onContentFailed?()
+                return
+            }
+            reloadsAttempted += 1
             loadedKey = nil
             loadIfNeeded()
         }

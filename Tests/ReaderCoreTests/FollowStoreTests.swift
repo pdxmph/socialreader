@@ -181,6 +181,40 @@ struct FollowStoreBatchTests {
         #expect(store.saveCount == before)
     }
 
+    private static let localFeedOPML = """
+    <?xml version="1.0"?><opml version="2.0"><body>
+    <outline type="rss" text="Pub" xmlUrl="http://192.168.1.1/feed.xml" htmlUrl="https://pub.example"/>
+    <outline type="rss" text="Cast" xmlUrl="https://224.0.0.251/feed" htmlUrl="https://cast.example"/>
+    <outline type="rss" text="Loop" xmlUrl="https://localhost:8080/feed" htmlUrl="https://loop.example"/>
+    <outline type="rss" text="Fine" xmlUrl="https://fine.example/feed.xml" htmlUrl="https://fine.example"/>
+    </body></opml>
+    """
+
+    @Test func importDropsFeedURLsOnLocalHosts() throws {
+        for viaDocument in [false, true] {
+            let store = FollowStore(directory: FollowStoreTests.tempDir())
+            let text = FollowStoreBatchTests.localFeedOPML
+            let r = viaDocument ? store.importOPML(try #require(OPML.parse(text))) : store.importOPML(text)
+            #expect(r.added == 4)
+            func feed(_ raw: String) -> URL?? { store.people.first { $0.id.raw == raw }.map { $0.feed } }
+            #expect(feed("pub.example") == .some(nil), "viaDocument \(viaDocument)")
+            #expect(feed("cast.example") == .some(nil))
+            #expect(feed("loop.example") == .some(nil))
+            #expect(feed("fine.example") == .some(URL(string: "https://fine.example/feed.xml")))
+        }
+    }
+
+    @Test func aDroppedLocalFeedDoesNotCountAsADuplicateFeed() {
+        let store = FollowStore(directory: FollowStoreTests.tempDir())
+        let text = """
+        <?xml version="1.0"?><opml version="2.0"><body>
+        <outline type="rss" text="A" xmlUrl="http://10.0.0.1/f" htmlUrl="https://a.example"/>
+        <outline type="rss" text="B" xmlUrl="http://10.0.0.1/f" htmlUrl="https://b.example"/>
+        </body></opml>
+        """
+        #expect(store.importOPML(text).added == 2)
+    }
+
     @Test func importParsedDocumentMatchesImportingText() throws {
         let text = "<?xml version=\"1.0\"?><opml version=\"2.0\"><body><outline type=\"rss\" text=\"Bob\" xmlUrl=\"https://bob.example/feed.xml\" htmlUrl=\"https://bob.example\"/></body></opml>"
         let a = FollowStore(directory: FollowStoreTests.tempDir())
