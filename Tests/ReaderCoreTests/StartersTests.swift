@@ -28,4 +28,25 @@ import Foundation
         #expect(Starters.load(from: try write("not json")).isEmpty)
         #expect(Starters.load(from: URL(fileURLWithPath: "/nonexistent/starters.json")).isEmpty)
     }
+
+    @Test func filesFieldMapsToSocialFiles() throws {
+        let url = try write(#"[{"name":"A","site":"https://a.example","files":["about","contact"]}]"#)
+        #expect(Starters.load(from: url)[0].files == [.about, .contact])
+    }
+
+    @Test func missingFilesMeansAllThree() throws {
+        let url = try write(#"[{"name":"A","site":"https://a.example"}]"#)
+        #expect(Starters.load(from: url)[0].files == [.about, .following, .contact])
+    }
+
+    @Test func sortsByFileCountThenName() {
+        let u = { (h: String) in URL(string: "https://\(h).example")! }
+        let sorted = Starters.sorted([
+            .init(name: "Zed", site: u("z"), files: ["about", "following", "contact"]),
+            .init(name: "Bob", site: u("b"), files: ["about"]),
+            .init(name: "Amy", site: u("a"), files: ["about"]),
+            .init(name: "Cy", site: u("c"), files: ["about", "contact"]),
+        ])
+        #expect(sorted.map(\.name) == ["Zed", "Cy", "Amy", "Bob"])
+    }
 }
