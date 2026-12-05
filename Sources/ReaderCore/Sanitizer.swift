@@ -1,30 +1,51 @@
 import Foundation
 import SwiftSoup
+import os
 
 public struct SanitizedHTML: Sendable, Equatable {
     public var html: String
     /// Absolute http(s) URLs of kept images, deduplicated, in order, at most 12.
     public var images: [URL]
+    /// True when sanitizing threw; `html` is then empty and callers should show a fallback.
+    public let failed: Bool
+
+    public init(html: String, images: [URL], failed: Bool = false) {
+        self.html = html
+        self.images = images
+        self.failed = failed
+    }
 }
 
 /// Allow-list HTML sanitizer: the app's main boundary against untrusted pages.
 public struct Sanitizer: Sendable {
-    public static let maxInputCharacters = 2_000_000
+    public static let maxInputBytes = 2_000_000
     public static let maxImages = 12
     public static let imageScheme = "socialreader-img:"
 
+    private static let log = Logger(subsystem: "com.mph.SocialReader", category: "sanitizer")
+    private static let encodeSet = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789")
+
     public init() {}
 
+    /// Caps at `maxInputBytes` of UTF-8, snapped back to a scalar boundary.
+    static func capped(_ s: String) -> String {
+        let u = s.utf8
+        guard u.count > maxInputBytes else { return s }
+        var idx = u.index(u.startIndex, offsetBy: maxInputBytes)
+        while idx > u.startIndex, idx.samePosition(in: s.unicodeScalars) == nil { idx = u.index(before: idx) }
+        return String(s.unicodeScalars[..<idx.samePosition(in: s.unicodeScalars)!])
+    }
+
     public func markdown(_ md: String, base: URL) -> SanitizedHTML {
-        let capped = String(md.prefix(Self.maxInputCharacters))
+        let capped = Self.capped(md)
         return clean(html: MarkdownHTML.render(capped), base: base)
     }
 
     public func clean(html: String, base: URL) -> SanitizedHTML {
-        let capped = String(html.prefix(Self.maxInputCharacters))
+        let capped = Self.capped(html)
         do {
             let doc = try SwiftSoup.parseBodyFragment(capped, base.absoluteString)
-            try doc.select("script, style, iframe, object, embed, form, svg, noscript, template").remove()
+            try doc.select("script, style, iframe, object, embed, form, svg, noscript, template, title").remove()
             try absolutize(doc, base: base, tag: "a", attr: "href")
             try absolutize(doc, base: base, tag: "img", attr: "src")
 
@@ -43,24 +64,35 @@ public struct Sanitizer: Sendable {
                       let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https" else {
                     try img.remove(); continue
                 }
-                if !seen.contains(src) {
+                guard let host = url.host, !host.isEmpty else { try img.remove(); continue }
+                let key = Self.normalizedKey(url)
+                if !seen.contains(key) {
                     if seen.count >= Self.maxImages { try img.remove(); continue }
-                    seen.insert(src)
+                    seen.insert(key)
                     images.append(url)
                 }
-                let enc = src.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? ""
+                let enc = src.addingPercentEncoding(withAllowedCharacters: Self.encodeSet) ?? ""
                 try img.attr("src", Self.imageScheme + enc)
             }
             return SanitizedHTML(html: try out.body()?.html() ?? "", images: images)
         } catch {
-            return SanitizedHTML(html: "", images: [])
+            Self.log.error("sanitize failed: \(String(describing: error), privacy: .public)")
+            return SanitizedHTML(html: "", images: [], failed: true)
         }
+    }
+
+    static func normalizedKey(_ url: URL) -> String {
+        guard var c = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return url.absoluteString }
+        c.scheme = c.scheme?.lowercased()
+        c.host = c.host?.lowercased()
+        return c.string ?? url.absoluteString
     }
 
     private func absolutize(_ doc: Document, base: URL, tag: String, attr: String) throws {
         for el in try doc.select("\(tag)[\(attr)]") {
             let raw = try el.attr(attr).trimmingCharacters(in: .whitespacesAndNewlines)
-            if let abs = URL(string: raw, relativeTo: base)?.absoluteURL {
+            if let abs = URL(string: raw, relativeTo: base)?.absoluteURL,
+               !((abs.scheme == "http" || abs.scheme == "https") && (abs.host ?? "").isEmpty) {
                 try el.attr(attr, abs.absoluteString)
             } else {
                 try el.removeAttr(attr)

@@ -31,17 +31,29 @@ import Foundation
         #expect(r.images == [URL(string: "https://final.example/a/b/i.png")!])
     }
 
+    private func enc(_ s: String) -> String {
+        s.addingPercentEncoding(withAllowedCharacters: CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"))!
+    }
+
     @Test func imagesRewrittenAndCapped() {
-        let imgs = (0..<15).map { "<img src=\"https://img.example/\($0).png?a=b&c=d\" alt=\"\($0)\">" }.joined()
-        let dup = "<img src=\"https://img.example/0.png?a=b&c=d\">"
+        let urls = (0..<15).map { "https://img.example/\($0).png?a=b&c=d" }
+        let imgs = urls.enumerated().map { "<img src=\"\($1)\" alt=\"\($0)\">" }.joined()
+        let dup = "<img src=\"\(urls[0])\">"
         let r = s.clean(html: dup + imgs, base: base)
-        #expect(r.images.count == 12)
-        #expect(r.images.first == URL(string: "https://img.example/0.png?a=b&c=d"))
-        #expect(r.html.components(separatedBy: "<img").count - 1 <= 13)
+        #expect(r.images == urls.prefix(12).map { URL(string: $0)! })
+        // the leading duplicate plus 12 distinct images
+        #expect(r.html.components(separatedBy: "<img").count - 1 == 13)
         #expect(!r.html.contains("https://img.example"))
-        let enc = "https://img.example/0.png?a=b&c=d".addingPercentEncoding(withAllowedCharacters: .alphanumerics)!
-        #expect(r.html.contains("socialreader-img:" + enc))
-        #expect(!r.html.contains("14.png"))
+        for u in urls.prefix(12) { #expect(r.html.contains("socialreader-img:" + enc(u))) }
+        for u in urls[12...] { #expect(!r.html.contains(enc(u))) }
+        #expect(!r.failed)
+    }
+
+    @Test func duplicatesBelowCapAreNotRepeated() {
+        let html = "<img src=\"https://a.example/1.png\"><img src=\"https://a.example/2.png\"><img src=\"https://a.example/1.png\"><img src=\"HTTPS://A.EXAMPLE/1.png\">"
+        let r = s.clean(html: html, base: base)
+        #expect(r.images.count == 2)
+        #expect(Set(r.images.map { Sanitizer.normalizedKey($0) }).count == r.images.count)
     }
 
     @Test func markdownRawHTMLStripped() {
@@ -63,6 +75,32 @@ import Foundation
     @Test func oversizedInputIsTruncated() {
         let big = String(repeating: "a", count: 3_000_000)
         let r = s.clean(html: "<p>" + big + "</p>", base: base)
-        #expect(r.html.count <= 2_000_100)
+        #expect(r.html.utf8.count <= 2_000_100)
+    }
+
+    @Test func byteCapSnapsToScalarBoundary() {
+        // one grapheme, 3,000,000 combining marks (2 bytes each)
+        let zalgo = "a" + String(repeating: "\u{0301}", count: 3_000_000)
+        let c = Sanitizer.capped(zalgo)
+        #expect(c.utf8.count <= Sanitizer.maxInputBytes)
+        #expect(c.utf8.count >= Sanitizer.maxInputBytes - 3)
+        #expect(!c.unicodeScalars.contains("\u{FFFD}"))
+        let r = s.clean(html: "<p>" + zalgo + "</p>", base: base)
+        #expect(r.html.utf8.count < 2_100_000)
+        // multi-byte scalar straddling the cap is dropped whole
+        let emoji = String(repeating: "a", count: Sanitizer.maxInputBytes - 2) + "\u{1F600}"
+        #expect(Sanitizer.capped(emoji).utf8.count == Sanitizer.maxInputBytes - 2)
+    }
+
+    @Test func emptyHostHttpURLsDropped() {
+        let r = s.clean(html: "<a href=\"https:javascript:alert(1)\">x</a><a href=\"https:/\\evil.example\">y</a><img src=\"https:///x.png\">", base: base)
+        #expect(!r.html.contains("javascript"))
+        #expect(!r.html.contains("evil.example"))
+        #expect(r.images.isEmpty)
+    }
+
+    @Test func titleElementRemoved() {
+        let r = s.clean(html: "<title>secret</title><p>t</p>", base: base)
+        #expect(!r.html.contains("secret"))
     }
 }
