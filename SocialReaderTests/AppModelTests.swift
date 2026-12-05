@@ -1,6 +1,6 @@
 import Foundation
 import Testing
-import ReaderCore
+@testable import ReaderCore
 import SocialSpecCore
 @testable import SocialReader
 
@@ -54,8 +54,9 @@ struct AppModelTests {
         AppModel(fetcher: TableFetcher(routes), directory: tempDir(), extractor: NoExtractor(), startersURL: nil)
     }
 
-    fileprivate func model(_ fetcher: TableFetcher, startersURL: URL? = nil) -> AppModel {
-        AppModel(fetcher: fetcher, directory: tempDir(), extractor: NoExtractor(), startersURL: startersURL)
+    fileprivate func model(_ fetcher: TableFetcher, startersURL: URL? = nil, deadline: Duration = .seconds(25)) -> AppModel {
+        AppModel(fetcher: fetcher, directory: tempDir(), extractor: NoExtractor(), startersURL: startersURL,
+                 refreshDeadline: deadline)
     }
 
     @Test func startFromSiteWithFollowingImportsIt() async throws {
@@ -121,7 +122,7 @@ struct AppModelTests {
 
     // MARK: resume
 
-    private func seed(_ m: AppModel, _ site: String, name: String, files: SocialFiles = [], probedAt: Date? = nil) -> PersonKey {
+    fileprivate func seed(_ m: AppModel, _ site: String, name: String, files: SocialFiles = [], probedAt: Date? = nil) -> PersonKey {
         let p = person(site, name: name, files: files)
         var q = p
         q.probedAt = probedAt
@@ -185,13 +186,38 @@ struct AppModelTests {
         #expect(m.follows.people.first { $0.id == key }?.name == "Bob's Feed")
     }
 
-    @Test func probeNeverRenamesAnAlreadyProbedPerson() async throws {
-        let m = model(["https://bob.example/.well-known/about.md": "---\ntitle: Robert Real\n---\n"])
-        let key = seed(m, "https://bob.example", name: "Bob", probedAt: Date())
-        // Already probed, so resume skips them; probing explicitly must not rename either.
-        m.follows.update(key) { $0.probedAt = Date() }
-        await m.probeUnprobed()
-        #expect(m.follows.people.first { $0.id == key }?.name == "Bob")
+    private func profile(_ site: String, name: String, fromProfile: Bool, summary: String? = nil,
+                         files: SocialFiles = [.about]) -> PersonProfile {
+        let url = URL(string: site)!
+        return PersonProfile(key: PersonKey(site: url)!, name: name, summary: summary, site: url, files: files,
+                             about: nil, aboutBase: nil, following: nil, contact: nil, feed: nil,
+                             unreachable: false, nameFromProfile: fromProfile)
+    }
+
+    @Test func recordNeverRenamesAnAlreadyProbedPerson() throws {
+        let m = model([:])
+        let key = seed(m, "https://bob.example", name: "Bob", files: [.contact], probedAt: Date())
+        m.record(profile("https://bob.example", name: "Robert Real", fromProfile: true, summary: "New summary"))
+        let p = try #require(m.follows.people.first { $0.id == key })
+        #expect(p.name == "Bob")                       // name is locked once probed
+        #expect(p.summary == "New summary")            // the rest still updates
+        #expect(p.files == [.about, .contact])
+    }
+
+    @Test func recordRenamesAnUnprobedPersonFromAProfileName() throws {
+        let m = model([:])
+        let key = seed(m, "https://bob.example", name: "Bob")
+        m.record(profile("https://bob.example", name: "Robert Real", fromProfile: true))
+        #expect(m.follows.people.first { $0.id == key }?.name == "Robert Real")
+    }
+
+    @Test func recordDoesNothingForAnUnreachableProfile() throws {
+        let m = model([:])
+        let key = seed(m, "https://bob.example", name: "Bob")
+        var pr = profile("https://bob.example", name: "bob.example", fromProfile: false)
+        pr.unreachable = true
+        m.record(pr)
+        #expect(m.follows.people.first { $0.id == key }?.probedAt == nil)
     }
 
     @Test func probeUnionsFilesInsteadOfReplacing() async throws {
@@ -248,5 +274,102 @@ struct AppModelTests {
         #expect(m.follows.people.count == 1)
         await m.startTask?.value
         #expect(!m.isStarting)
+    }
+
+    // MARK: round 2
+
+    @Test func forcedRefreshJoiningBeforeTheLoopStartsIsKept() async throws {
+        let feed = "https://bob.example/feed.xml"
+        let f = TableFetcher([feed: rss("Bob")])
+        let m = model(f)
+        var bob = person("https://bob.example", name: "Bob", files: [.about]); bob.feed = URL(string: feed); bob.probedAt = Date()
+        m.follows.follow(bob)
+        await m.refreshAll(force: false)          // warms the cache: the feed is now fresh
+        #expect(f.count(feed) == 1)
+        let first = Task { await m.refreshAll(force: false) }
+        await Task.yield()                        // lets `first` start and create the loop task, which has not run yet
+        await m.refreshAll(force: true)           // joins before the loop's first pass
+        await first.value
+        // One pass that honours the force (a plain pass would skip the fresh feed and fetch nothing).
+        #expect(f.count(feed) == 2)
+    }
+
+    @Test func joinerStopsWaitingAtTheDeadline() async throws {
+        let feed = "https://bob.example/feed.xml"
+        let f = TableFetcher([feed: rss("Bob")], delays: [feed: .milliseconds(250)])
+        let m = model(f, deadline: .milliseconds(300))
+        var bob = person("https://bob.example", name: "Bob", files: [.about]); bob.feed = URL(string: feed); bob.probedAt = Date()
+        m.follows.follow(bob)
+        let clock = ContinuousClock()
+        let start = clock.now
+        let first = Task { await m.refreshAll(force: false); return clock.now - start }
+        await Task.yield()
+        let joinerStart = clock.now
+        await m.refreshAll(force: true)           // pass 1 (250 ms) + forced pass 2 (250 ms) = 500 ms
+        let joinerWaited = clock.now - joinerStart
+        let firstTook = await first.value
+        #expect(joinerWaited < firstTook)         // gave up at the 300 ms deadline, before the loop finished
+        #expect(joinerWaited < .milliseconds(450))
+    }
+
+    @Test func noRerunAfterAPassThatTimedOut() async throws {
+        let feed = "https://bob.example/feed.xml"
+        let f = TableFetcher([feed: rss("Bob")], delays: [feed: .milliseconds(500)])
+        let m = model(f, deadline: .milliseconds(100))
+        var bob = person("https://bob.example", name: "Bob", files: [.about]); bob.feed = URL(string: feed); bob.probedAt = Date()
+        m.follows.follow(bob)
+        let first = Task { await m.refreshAll(force: false) }
+        await Task.yield()
+        await m.refreshAll(force: true)
+        await first.value
+        #expect(f.count(feed) == 1)
+    }
+
+    @Test func startWithStartersShowsAnErrorWhenTheListIsEmpty() {
+        let url = tempDir().appendingPathExtension("json")
+        try? Data("[]".utf8).write(to: url)
+        let m = model(TableFetcher([:]), startersURL: url)
+        m.startWithStarters()
+        #expect(m.startError == "Couldn't load the starter list")
+        #expect(!m.isStarting)
+        #expect(m.follows.people.isEmpty)
+        let missing = model(TableFetcher([:]), startersURL: nil)
+        missing.startWithStarters()
+        #expect(missing.startError == "Couldn't load the starter list")
+    }
+
+    // MARK: re-probing
+
+    private func days(_ n: Double) -> Date { Date().addingTimeInterval(-n * 86_400) }
+
+    @Test func resumeReprobesAWeekOldProbe() async throws {
+        let about = "https://bob.example/.well-known/about.md"
+        let f = TableFetcher([about: "---\nsummary: Fresh\n---\n"])
+        let m = model(f)
+        let key = seed(m, "https://bob.example", name: "Bob", files: [.about], probedAt: days(8))
+        m.resume(); await m.probeTask?.value
+        #expect(f.count(about) == 1)
+        let p = try #require(m.follows.people.first { $0.id == key })
+        #expect(p.summary == "Fresh")
+        #expect(p.probedAt! > days(1))
+    }
+
+    @Test func resumeReprobesProbedPeopleWithNoFilesAfterADay() async {
+        let about = "https://bob.example/.well-known/about.md"
+        let f = TableFetcher([about: "---\ntitle: Bob\n---\n"])
+        let m = model(f)
+        _ = seed(m, "https://bob.example", name: "Bob", probedAt: days(2))
+        m.resume(); await m.probeTask?.value
+        #expect(f.count(about) == 1)
+        #expect(m.follows.people.first?.files == [.about])
+    }
+
+    @Test func resumeLeavesRecentProbesAlone() {
+        let f = TableFetcher([:])
+        let m = model(f)
+        _ = seed(m, "https://a.example", name: "A", files: [.about], probedAt: days(6))
+        _ = seed(m, "https://b.example", name: "B", probedAt: Date().addingTimeInterval(-3600))   // no files, but probed an hour ago
+        m.resume()
+        #expect(m.probeTask == nil)
     }
 }

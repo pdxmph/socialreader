@@ -7,7 +7,8 @@ import SocialSpecCore
 @MainActor @Observable
 final class AppModel {
     static let noProfileTitle = "No SocialSpec profile yet"
-    static let refreshDeadline: Duration = .seconds(25)
+    static let reprobeAfter: TimeInterval = 7 * 86_400
+    static let reprobeEmptyAfter: TimeInterval = 86_400
     static let probeConcurrency = 6
 
     let follows: FollowStore
@@ -18,6 +19,7 @@ final class AppModel {
     let pipeline: ReaderPipeline
     @ObservationIgnored private let fetcher: Fetching
     @ObservationIgnored private let startersURL: URL?
+    @ObservationIgnored let refreshDeadline: Duration
 
     /// Cached feeds by URL, as of the last refresh.
     private(set) var feeds: [URL: CachedFeed] = [:]
@@ -43,8 +45,10 @@ final class AppModel {
                   startersURL: Bundle.main.url(forResource: "starters", withExtension: "json"))
     }
 
-    init(fetcher: Fetching, directory: URL, extractor: ArticleExtracting, startersURL: URL?) {
+    init(fetcher: Fetching, directory: URL, extractor: ArticleExtracting, startersURL: URL?,
+         refreshDeadline: Duration = .seconds(25)) {
         self.fetcher = fetcher
+        self.refreshDeadline = refreshDeadline
         self.startersURL = startersURL
         follows = FollowStore(directory: directory.appendingPathComponent("follows", isDirectory: true))
         themes = ThemeStore(directory: directory.appendingPathComponent("themes", isDirectory: true))
@@ -108,10 +112,16 @@ final class AppModel {
 
     /// Follows everyone in the bundled starters.json.
     func startWithStarters() {
-        guard let startersURL, !isStarting else { return }
+        guard !isStarting else { return }
+        let starters = startersURL.map { Starters.load(from: $0) } ?? []
+        guard !starters.isEmpty else {
+            startError = "Couldn't load the starter list"
+            return
+        }
         isStarting = true
+        startError = nil
         probeTask?.cancel()
-        follows.batch { for p in Starters.load(from: startersURL) { follows.follow(p) } }
+        follows.batch { for p in starters { follows.follow(p) } }
         startProbing()
         startTask = Task {
             await refreshAll(force: false)
@@ -134,13 +144,22 @@ final class AppModel {
     /// Picks probing back up after a launch (or an interrupted session): anyone still unprobed gets probed.
     /// Does nothing while a probe is already running.
     func resume() {
-        guard !isProbing, follows.people.contains(where: { $0.probedAt == nil }) else { return }
+        let now = Date()
+        guard !isProbing, follows.people.contains(where: { Self.needsProbe($0, now: now) }) else { return }
         startProbing()
+    }
+
+    /// Never probed; probed over a week ago; or probed without finding any file, over a day ago.
+    static func needsProbe(_ p: Person, now: Date) -> Bool {
+        guard let at = p.probedAt else { return true }
+        let age = now.timeIntervalSince(at)
+        return age > reprobeAfter || (p.files.isEmpty && age > reprobeEmptyAfter)
     }
 
     /// Fills in name, files, feed and probedAt for everyone not yet probed, six at a time.
     func probeUnprobed() async {
-        let todo = follows.people.filter { $0.probedAt == nil }.map { ($0.id, $0.site, $0.feed) }
+        let now = Date()
+        let todo = follows.people.filter { Self.needsProbe($0, now: now) }.map { ($0.id, $0.site, $0.feed) }
         guard !todo.isEmpty else { return }
         let loader = self.loader
         var pending: [PersonProfile] = []
@@ -169,7 +188,7 @@ final class AppModel {
 
     /// Writes what a probe learned into the follow list. An unreachable probe changes nothing, so it is retried.
     /// The name is only replaced while the person is unprobed, and a feed title or host never overwrites a real name.
-    private func record(_ profile: PersonProfile) {
+    func record(_ profile: PersonProfile) {
         guard !profile.unreachable else { return }
         let host = profile.site.host(percentEncoded: false) ?? profile.key.raw
         follows.update(profile.key) { p in
@@ -183,7 +202,7 @@ final class AppModel {
             if let s = profile.summary { p.summary = s }
             p.files.formUnion(profile.files)
             p.feed = profile.feed ?? p.feed
-            if p.probedAt == nil { p.probedAt = Date() }
+            p.probedAt = Date()
         }
     }
 
@@ -196,18 +215,21 @@ final class AppModel {
         if let running = refreshTask {
             needsRerun = true
             rerunForce = rerunForce || force
-            await running.value
+            // A joiner never waits longer than the deadline, however many passes the loop makes.
+            _ = await Deadline.run(refreshDeadline) { await running.value }
             return
         }
         let task = Task { [self] in
             var force = force
             isRefreshing = true
             while true {
+                force = force || rerunForce          // take what joined before this pass started
                 needsRerun = false; rerunForce = false
-                await refreshOnce(force: force)
-                guard needsRerun else { break }
-                force = rerunForce
+                let timedOut = await refreshOnce(force: force)
+                guard needsRerun, !timedOut else { break }
+                force = false
             }
+            needsRerun = false; rerunForce = false
             isRefreshing = false
             refreshTask = nil
         }
@@ -215,11 +237,13 @@ final class AppModel {
         await task.value
     }
 
-    private func refreshOnce(force: Bool) async {
+    /// Returns true when the pass hit the deadline.
+    private func refreshOnce(force: Bool) async -> Bool {
         let urls = follows.people.compactMap(\.feed)
-        guard !urls.isEmpty else { return }
+        guard !urls.isEmpty else { return false }
         let refresher = self.refresher
-        var result = await Deadline.run(Self.refreshDeadline) { await refresher.refresh(urls, force: force) }
+        var result = await Deadline.run(refreshDeadline) { await refresher.refresh(urls, force: force) }
+        let timedOut = result == nil
         if result == nil {
             // Out of time: show whatever is cached.
             var cached: [URL: CachedFeed] = [:]
@@ -233,6 +257,7 @@ final class AppModel {
                 follows.update(p.id) { $0.newestPost = newest }
             }
         }
+        return timedOut
     }
 
     // MARK: People list

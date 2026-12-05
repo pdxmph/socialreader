@@ -28,7 +28,6 @@ struct PeopleView: View {
             .navigationTitle("People")
             .navigationDestination(for: PersonKey.self) { PersonView(key: $0) }
             .refreshable { await model.refreshAll(force: true) }
-            .task { await model.refreshAll(force: false) }
         }
     }
 }
