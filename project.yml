@@ -10,6 +10,9 @@ packages:
   SocialSpecCore:
     url: https://github.com/pdxmph/socialspec-core
     from: 0.1.0
+  SwiftSoup:
+    url: https://github.com/scinfu/SwiftSoup
+    from: 2.7.0
   FactoryUpdates:                      # in-app updates for ad hoc builds (factory: swift/FactoryUpdates)
     path: ../factory/swift/FactoryUpdates
 settings:
@@ -33,6 +36,7 @@ targets:
       - package: ReaderCore
         product: ReaderCore
       - package: SocialSpecCore
+      - package: SwiftSoup
       - package: FactoryUpdates
     info:
       path: SocialReader/Info.plist

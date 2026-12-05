@@ -11,13 +11,13 @@ import WebKit
 final class ImageSchemeHandler: NSObject, WKURLSchemeHandler {
     static let scheme = "socialreader-img"
     static let maxPixels = 1600
+    static let maxSourcePixels = 50_000_000
 
     private let allowed: [String: URL]
     private let fetcher: any Fetching
-    private var live: Set<ObjectIdentifier> = []
+    private var live: [ObjectIdentifier: Task<Void, Never>] = [:]
 
-    init(allowedImages: Set<URL>, fetcher: any Fetching = URLSessionFetcher(timeout: 10, maxBytes: 2_000_000,
-                                                                          userAgent: ReaderCore.userAgent(version: "dev"))) {
+    init(allowedImages: Set<URL>, fetcher: any Fetching) {
         self.allowed = Dictionary(allowedImages.map { ($0.absoluteString, $0) }, uniquingKeysWith: { a, _ in a })
         self.fetcher = fetcher
     }
@@ -41,6 +41,10 @@ final class ImageSchemeHandler: NSObject, WKURLSchemeHandler {
     }
 
     nonisolated static func reencode(_ data: Data) -> (data: Data, mime: String)? {
+        guard let src = CGImageSourceCreateWithData(data as CFData, [kCGImageSourceShouldCache: false] as CFDictionary),
+              let props = CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any],
+              let w = props[kCGImagePropertyPixelWidth] as? Int, let h = props[kCGImagePropertyPixelHeight] as? Int,
+              w > 0, h > 0, w * h <= maxSourcePixels else { return nil }
         guard let cg = ImageDecoding.thumbnail(data, maxPixels: maxPixels) else { return nil }
         let hasAlpha: Bool
         switch cg.alphaInfo {
@@ -59,11 +63,10 @@ final class ImageSchemeHandler: NSObject, WKURLSchemeHandler {
 
     func webView(_ webView: WKWebView, start task: any WKURLSchemeTask) {
         let id = ObjectIdentifier(task)
-        live.insert(id)
         let url = task.request.url
-        Task { @MainActor in
+        live[id] = Task { @MainActor in
             let out: (data: Data, mime: String)? = if let url { await self.image(for: url) } else { nil }
-            guard self.live.remove(id) != nil else { return }   // stopped while fetching
+            guard !Task.isCancelled, self.live.removeValue(forKey: id) != nil else { return }   // stopped while fetching
             guard let requestURL = url, let out else {
                 task.didFailWithError(URLError(.resourceUnavailable))
                 return
@@ -76,6 +79,6 @@ final class ImageSchemeHandler: NSObject, WKURLSchemeHandler {
     }
 
     func webView(_ webView: WKWebView, stop task: any WKURLSchemeTask) {
-        live.remove(ObjectIdentifier(task))
+        live.removeValue(forKey: ObjectIdentifier(task))?.cancel()
     }
 }

@@ -7,14 +7,25 @@ import WebKit
 enum NavigationPolicy {
     enum Decision: Equatable { case allow, cancel, action(URL), route(URL) }
 
-    static func decide(url: URL?, type: WKNavigationType, isMainFrame: Bool, expectingInitialLoad: Bool) -> Decision {
+    static func decide(url: URL?, type: WKNavigationType, isMainFrame: Bool, expectingInitialLoad: Bool, currentURL: URL?) -> Decision {
         if type == .linkActivated, let url {
-            return url.scheme?.lowercased() == "socialreader-action" ? .action(url) : .route(url)
+            if url.scheme?.lowercased() == "socialreader-action" { return .action(url) }
+            if isMainFrame, url.fragment != nil, let current = currentURL, sameDocument(url, current) { return .allow }
+            return .route(url)
         }
         // The one load we start ourselves: loadHTMLString into the main frame.
         if expectingInitialLoad, isMainFrame, type == .other { return .allow }
         return .cancel
     }
+}
+
+private func sameDocument(_ a: URL, _ b: URL) -> Bool {
+    func base(_ u: URL) -> String? {
+        guard var c = URLComponents(url: u, resolvingAgainstBaseURL: false) else { return nil }
+        c.fragment = nil
+        return c.string
+    }
+    return base(a) != nil && base(a) == base(b)
 }
 
 enum ReadingWebViewConfig {
@@ -33,9 +44,11 @@ struct ReadingWebView: UIViewRepresentable {
     let html: String
     let baseURL: URL?
     let allowedImages: Set<URL>
-    var router: LinkRouter = LinkRouter(known: [])
+    let router: LinkRouter
+    var fetcher: any Fetching = ReaderCore.makeFetcher()
     let onRoute: (Route) -> Void
     let onAction: (URL) -> Void
+    var onLoadFinished: (() -> Void)? = nil
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
@@ -73,7 +86,7 @@ struct ReadingWebView: UIViewRepresentable {
         private func build() {
             guard !building, let parent else { return }
             building = true
-            let handler = ImageSchemeHandler(allowedImages: parent.allowedImages, fetcher: ReaderCore.makeFetcher())
+            let handler = ImageSchemeHandler(allowedImages: parent.allowedImages, fetcher: parent.fetcher)
             Task { @MainActor in
                 guard let config = try? await ReadingWebViewConfig.make(imageHandler: handler), let host = self.host else {
                     self.building = false
@@ -115,11 +128,15 @@ struct ReadingWebView: UIViewRepresentable {
             build()
         }
 
+        func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+            parent?.onLoadFinished?()
+        }
+
         func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction,
                      decisionHandler: @escaping @MainActor (WKNavigationActionPolicy) -> Void) {
             let decision = NavigationPolicy.decide(url: navigationAction.request.url, type: navigationAction.navigationType,
                                                    isMainFrame: navigationAction.targetFrame?.isMainFrame ?? false,
-                                                   expectingInitialLoad: expectingInitialLoad)
+                                                   expectingInitialLoad: expectingInitialLoad, currentURL: webView.url)
             switch decision {
             case .allow:
                 expectingInitialLoad = false

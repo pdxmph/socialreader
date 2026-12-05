@@ -1,6 +1,8 @@
 import Foundation
 import Testing
 import WebKit
+import Network
+import SwiftUI
 import ReaderCore
 import SocialSpecCore
 @testable import SocialReader
@@ -13,6 +15,12 @@ private final class RecordingFetcher: Fetching, @unchecked Sendable {
         lock.lock(); requested.append(url); lock.unlock()
         return FetchResult(status: body == nil ? 500 : 200, body: body, finalURL: url, contentType: "image/png")
     }
+}
+
+private final class HitCounter: @unchecked Sendable {
+    private let lock = NSLock(); private var n = 0
+    func increment() { lock.lock(); n += 1; lock.unlock() }
+    var value: Int { lock.lock(); defer { lock.unlock() }; return n }
 }
 
 @MainActor
@@ -62,15 +70,62 @@ struct WebViewConfigTests {
         #expect((props[kCGImagePropertyPixelWidth] as? Int ?? 9999) <= 1600)
     }
 
+    @Test func oversizedImageIsRefusedBeforeDecoding() throws {
+        let big = try makePNG(width: 8000, height: 7000)   // 56 MP
+        #expect(ImageSchemeHandler.reencode(big) == nil)
+        #expect(ImageSchemeHandler.reencode(try makePNG(width: 40, height: 40)) != nil)
+    }
+
+    /// The real display path: page HTML with loopback loads that must be blocked, plus one listed image.
+    @Test func displayViewBlocksNetworkAndServesOnlyListedImage() async throws {
+        let listener = try NWListener(using: .tcp, on: .any)
+        let hits = HitCounter()
+        listener.newConnectionHandler = { conn in hits.increment(); conn.cancel() }
+        let ready = AsyncStream<UInt16>.makeStream()
+        listener.stateUpdateHandler = { state in
+            if case .ready = state, let port = listener.port?.rawValue { ready.continuation.yield(port) }
+        }
+        listener.start(queue: .global())
+        var port: UInt16 = 0
+        for await p in ready.stream { port = p; break }
+        defer { listener.cancel() }
+
+        let fetcher = RecordingFetcher(); fetcher.body = try makePNG(width: 40, height: 40)
+        let enc = "https%3A%2F%2Fexample%2Ecom%2Fa%2Epng"
+        let html = """
+        <html><head><style>body{background:url(http://127.0.0.1:\(port)/y.png)}</style></head><body>
+        <img src="http://127.0.0.1:\(port)/x.png"><img src="socialreader-img:\(enc)"><p>hi</p></body></html>
+        """
+        let finished = AsyncStream<Void>.makeStream()
+        let view = ReadingWebView(html: html, baseURL: URL(string: "https://example.com/post"), allowedImages: [listed],
+                                  router: LinkRouter(known: []), fetcher: fetcher,
+                                  onRoute: { _ in }, onAction: { _ in }, onLoadFinished: { finished.continuation.yield() })
+        let host = UIView(frame: CGRect(x: 0, y: 0, width: 390, height: 800))
+        let coordinator = view.makeCoordinator()
+        coordinator.attach(to: host, parent: view)
+        var didFinish = false
+        for await _ in finished.stream { didFinish = true; break }
+        #expect(didFinish)
+        for _ in 0..<50 where fetcher.requested.isEmpty { try await Task.sleep(for: .milliseconds(100)) }
+        try await Task.sleep(for: .milliseconds(500))
+        #expect(fetcher.requested == [listed])
+        #expect(hits.value == 0)
+    }
+
     @Test func navigationPolicy() throws {
         let action = try #require(URL(string: "socialreader-action:follow?site=https%3A%2F%2Fa%2Eexample"))
         let web = try #require(URL(string: "https://example.com/x"))
-        #expect(NavigationPolicy.decide(url: action, type: .linkActivated, isMainFrame: true, expectingInitialLoad: false) == .action(action))
-        #expect(NavigationPolicy.decide(url: web, type: .linkActivated, isMainFrame: true, expectingInitialLoad: false) == .route(web))
-        #expect(NavigationPolicy.decide(url: web, type: .other, isMainFrame: true, expectingInitialLoad: true) == .allow)
-        #expect(NavigationPolicy.decide(url: web, type: .other, isMainFrame: true, expectingInitialLoad: false) == .cancel)
-        #expect(NavigationPolicy.decide(url: web, type: .other, isMainFrame: false, expectingInitialLoad: true) == .cancel)
-        #expect(NavigationPolicy.decide(url: action, type: .formSubmitted, isMainFrame: true, expectingInitialLoad: false) == .cancel)
+        #expect(NavigationPolicy.decide(url: action, type: .linkActivated, isMainFrame: true, expectingInitialLoad: false, currentURL: nil) == .action(action))
+        #expect(NavigationPolicy.decide(url: web, type: .linkActivated, isMainFrame: true, expectingInitialLoad: false, currentURL: nil) == .route(web))
+        #expect(NavigationPolicy.decide(url: web, type: .other, isMainFrame: true, expectingInitialLoad: true, currentURL: nil) == .allow)
+        #expect(NavigationPolicy.decide(url: web, type: .other, isMainFrame: true, expectingInitialLoad: false, currentURL: nil) == .cancel)
+        #expect(NavigationPolicy.decide(url: web, type: .other, isMainFrame: false, expectingInitialLoad: true, currentURL: nil) == .cancel)
+        let page = try #require(URL(string: "https://example.com/post"))
+        let frag = try #require(URL(string: "https://example.com/post#fn1"))
+        #expect(NavigationPolicy.decide(url: frag, type: .linkActivated, isMainFrame: true, expectingInitialLoad: false, currentURL: page) == .allow)
+        #expect(NavigationPolicy.decide(url: frag, type: .linkActivated, isMainFrame: true, expectingInitialLoad: false, currentURL: web) == .route(frag))
+        #expect(NavigationPolicy.decide(url: page, type: .linkActivated, isMainFrame: true, expectingInitialLoad: false, currentURL: page) == .route(page))
+        #expect(NavigationPolicy.decide(url: action, type: .formSubmitted, isMainFrame: true, expectingInitialLoad: false, currentURL: nil) == .cancel)
     }
 }
 

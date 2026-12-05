@@ -48,7 +48,9 @@ struct ReadabilityExtractorTests {
         defer { listener.cancel() }
 
         let base = try fixture("article")
-        let html = base.replacingOccurrences(of: "<body>", with:
+        let html = base.replacingOccurrences(of: "<head>", with:
+            "<head><link rel=\"preconnect\" href=\"http://127.0.0.1:\(port)\"><link rel=\"stylesheet\" href=\"http://127.0.0.1:\(port)/s.css\">")
+            .replacingOccurrences(of: "<body>", with:
             "<body><img src=\"http://127.0.0.1:\(port)/pixel.png\"><script src=\"http://127.0.0.1:\(port)/x.js\"></script>")
         let article = await ReadabilityExtractor().extract(html: html, url: URL(string: "http://127.0.0.1:\(port)/story")!)
         #expect(article != nil)
@@ -56,10 +58,38 @@ struct ReadabilityExtractorTests {
         #expect(hits.value == 0)
     }
 
+    @Test func hostileInlineLoopDoesNotHangAndNextExtractionWorks() async throws {
+        let hostile = try fixture("article").replacingOccurrences(of: "<body>", with: "<body><script>while(1){}</script>")
+        let extractor = ReadabilityExtractor()
+        let start = ContinuousClock.now
+        let first = await extractor.extract(html: hostile, url: pageURL)
+        #expect(ContinuousClock.now - start < .seconds(8))
+        #expect(first != nil)
+        let second = await extractor.extract(html: try fixture("article"), url: pageURL)
+        #expect(second != nil)
+    }
+
+    @Test func pageGlobalsCannotPoisonReadability() async throws {
+        let poison = "<script>Object.defineProperty(window,'Readability',{value:function(){throw 1},writable:false});" +
+            "Object.defineProperty(window,'isProbablyReaderable',{value:function(){return false},writable:false})</script>"
+        let html = try fixture("article").replacingOccurrences(of: "<head>", with: "<head>" + poison)
+        #expect(await ReadabilityExtractor().extract(html: html, url: pageURL) != nil)
+    }
+
+    @Test func scriptLinkMetaAreStrippedBeforeLoading() {
+        let out = ReadabilityExtractor.stripped("<html><head><meta charset=utf-8><link rel=stylesheet href=x></head><body><script>1</script><p>keep</p></body></html>")
+        #expect(out != nil)
+        #expect(out?.contains("<script") == false)
+        #expect(out?.contains("<link") == false)
+        #expect(out?.contains("<meta") == false)
+        #expect(out?.contains("keep") == true)
+    }
+
     @Test func extractorConfigIsNonPersistentWithBlockAll() async throws {
         let config = try await ReadabilityExtractor.makeConfiguration()
         #expect(config.websiteDataStore.isPersistent == false)
         #expect(config.userContentController.userScripts.isEmpty)
+        #expect(config.defaultWebpagePreferences.allowsContentJavaScript == false)
         #expect(ContentRules.blockEverything.contains("\"url-filter\":\".*\""))
     }
 }

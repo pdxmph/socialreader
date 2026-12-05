@@ -1,6 +1,7 @@
 import Foundation
 import ReaderCore
 import SocialSpecCore
+import SwiftSoup
 import WebKit
 
 /// Mozilla Readability.js run in a hidden, non-persistent web view with every load blocked.
@@ -18,7 +19,8 @@ final class ReadabilityExtractor: ArticleExtracting {
     static func makeConfiguration() async throws -> WKWebViewConfiguration {
         let config = WKWebViewConfiguration()
         config.websiteDataStore = .nonPersistent()
-        config.defaultWebpagePreferences.allowsContentJavaScript = true
+        // Page scripts never run. Our own scripts run through evaluateJavaScript, which this setting doesn't affect.
+        config.defaultWebpagePreferences.allowsContentJavaScript = false
         config.userContentController.add(try await ContentRules.blockEverythingList())
         return config
     }
@@ -28,28 +30,44 @@ final class ReadabilityExtractor: ArticleExtracting {
         return try? String(contentsOf: u, encoding: .utf8)
     }
 
+    /// Drops `<script>`, `<link>` and `<meta>` before the page is loaded. Nil when the HTML can't be parsed.
+    nonisolated static func stripped(_ html: String) -> String? {
+        guard let doc = try? SwiftSoup.parse(html) else { return nil }
+        guard (try? doc.select("script, link, meta").remove()) != nil else { return nil }
+        return try? doc.outerHtml()
+    }
+
+    static let maxElemsToParse = 20_000
+    private static let world = WKContentWorld.world(name: "readability")
+
     @MainActor
     private static func run(html: String, url: URL) async -> ExtractedArticle? {
-        guard let readability = script("Readability"), let readerable = script("Readability-readerable"),
+        guard let clean = stripped(html), let readability = script("Readability"), let readerable = script("Readability-readerable"),
               let config = try? await makeConfiguration() else { return nil }
         let wv = WKWebView(frame: CGRect(x: 0, y: 0, width: 800, height: 1200), configuration: config)
         let loader = LoadWaiter()
         wv.navigationDelegate = loader
         defer { wv.navigationDelegate = nil; wv.stopLoading() }
 
-        guard await loader.load(wv, html: html, baseURL: url) else { return nil }
+        let loaded = await withTaskCancellationHandler {
+            await loader.load(wv, html: clean, baseURL: url)
+        } onCancel: {
+            Task { @MainActor in loader.cancel(wv) }
+        }
+        guard loaded, !Task.isCancelled else { return nil }
         do {
-            _ = try await wv.evaluateJavaScript(readability)
-            _ = try await wv.evaluateJavaScript(readerable)
+            _ = try await wv.evaluateJavaScript(readability, in: nil, contentWorld: world)
+            _ = try await wv.evaluateJavaScript(readerable, in: nil, contentWorld: world)
+            guard !Task.isCancelled else { return nil }
             let js = """
             (function(){
               if (!isProbablyReaderable(document)) return null;
-              var a = new Readability(document.cloneNode(true)).parse();
+              var a = new Readability(document.cloneNode(true), {maxElemsToParse: \(maxElemsToParse)}).parse();
               if (!a) return null;
               return JSON.stringify({title: a.title, byline: a.byline, content: a.content, textContent: a.textContent});
             })()
             """
-            guard let json = try await wv.evaluateJavaScript(js) as? String else { return nil }
+            guard let json = try await wv.evaluateJavaScript(js, in: nil, contentWorld: world) as? String else { return nil }
             return parse(json)
         } catch {
             return nil
@@ -72,20 +90,28 @@ final class ReadabilityExtractor: ArticleExtracting {
 @MainActor
 private final class LoadWaiter: NSObject, WKNavigationDelegate {
     private var continuation: CheckedContinuation<Bool, Never>?
+    private var firstNavigationSeen = false
+    private var cancelled = false
 
     func load(_ wv: WKWebView, html: String, baseURL: URL) async -> Bool {
         await withCheckedContinuation { c in
+            if cancelled { c.resume(returning: false); return }
             continuation = c
             wv.loadHTMLString(html, baseURL: baseURL)
         }
     }
+    func cancel(_ wv: WKWebView) { cancelled = true; wv.stopLoading(); finish(false) }
     private func finish(_ ok: Bool) { continuation?.resume(returning: ok); continuation = nil }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) { finish(true) }
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: any Error) { finish(false) }
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: any Error) { finish(false) }
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { finish(false) }
     func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction,
                  decisionHandler: @escaping @MainActor (WKNavigationActionPolicy) -> Void) {
-        decisionHandler(navigationAction.navigationType == .other ? .allow : .cancel)
+        // Only the load we started; anything after it (redirects, frames, links) is refused.
+        guard !firstNavigationSeen else { decisionHandler(.cancel); return }
+        firstNavigationSeen = true
+        decisionHandler(.allow)
     }
 }
