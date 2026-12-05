@@ -31,7 +31,6 @@ targets:
     platform: iOS
     sources:
       - path: SocialReader
-      - path: Shared
     dependencies:
       - package: ReaderCore
         product: ReaderCore

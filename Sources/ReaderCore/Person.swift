@@ -12,6 +12,8 @@ public struct SocialFiles: OptionSet, Codable, Sendable, Hashable {
 public struct Person: Codable, Sendable, Identifiable, Hashable {
     public var id: PersonKey
     public var name: String
+    /// One line from about.md, once probed.
+    public var summary: String?
     public var site: URL
     public var feed: URL?
     public var files: SocialFiles
@@ -22,7 +24,9 @@ public struct Person: Codable, Sendable, Identifiable, Hashable {
     public var probedAt: Date?
 
     public init(id: PersonKey, name: String, site: URL, feed: URL? = nil, files: SocialFiles = [],
-                lastVisited: Date? = nil, newestPost: Date? = nil, addedAt: Date = Date(), probedAt: Date? = nil) {
+                lastVisited: Date? = nil, newestPost: Date? = nil, addedAt: Date = Date(), probedAt: Date? = nil,
+                summary: String? = nil) {
+        self.summary = summary
         self.id = id; self.name = name; self.site = site; self.feed = feed; self.files = files
         self.lastVisited = lastVisited; self.newestPost = newestPost; self.addedAt = addedAt; self.probedAt = probedAt
     }

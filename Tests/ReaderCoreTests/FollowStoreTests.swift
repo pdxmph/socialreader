@@ -112,3 +112,19 @@ struct FollowStoreTests {
         #expect(FollowStore(directory: good).people.count == 1)
     }
 }
+
+@MainActor
+struct FollowStoreUpdateTests {
+    @Test func updateChangesOnePersonAndPersists() throws {
+        let dir = FollowStoreTests.tempDir()
+        let store = FollowStore(directory: dir)
+        let site = URL(string: "https://a.example")!
+        let key = try #require(PersonKey(site: site))
+        store.follow(Person(id: key, name: "A", site: site))
+        store.update(key) { $0.name = "Alice"; $0.summary = "Hi" }
+        #expect(FollowStore(directory: dir).people.first?.name == "Alice")
+        #expect(FollowStore(directory: dir).people.first?.summary == "Hi")
+        store.update(try #require(PersonKey(site: URL(string: "https://zzz.example")!))) { $0.name = "X" }
+        #expect(store.people.count == 1)
+    }
+}

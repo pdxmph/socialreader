@@ -36,6 +36,16 @@ public final class FollowStore {
         try? save()
     }
 
+    /// Changes one person in place and saves. Does nothing when the key isn't followed or nothing changed.
+    public func update(_ key: PersonKey, _ change: (inout Person) -> Void) {
+        guard let i = people.firstIndex(where: { $0.id == key }) else { return }
+        var p = people[i]
+        change(&p)
+        guard p != people[i] else { return }
+        people[i] = p
+        try? save()
+    }
+
     public func markVisited(_ key: PersonKey, at date: Date) {
         guard let i = people.firstIndex(where: { $0.id == key }) else { return }
         people[i].lastVisited = date
