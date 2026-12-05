@@ -96,4 +96,19 @@ struct FollowStoreTests {
         #expect(e.feed == p.feed)
         #expect(doc.title == "A & B")
     }
+
+    @Test func saveFailureIsSurfacedThenCleared() throws {
+        let blocker = FileManager.default.temporaryDirectory.appendingPathComponent("blocker-\(UUID().uuidString)")
+        try Data("x".utf8).write(to: blocker)   // a file where the directory should be
+        let store = FollowStore(directory: blocker)
+        #expect(store.lastSaveError == nil)
+        let site = URL(string: "https://a.example/")!
+        store.follow(Person(id: PersonKey(site: site)!, name: "A", site: site))
+        #expect(store.lastSaveError != nil)
+        #expect(throws: (any Error).self) { try store.save() }
+        let good = Self.tempDir()
+        store.moveStorage(to: good)
+        #expect(store.lastSaveError == nil)
+        #expect(FollowStore(directory: good).people.count == 1)
+    }
 }

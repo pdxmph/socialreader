@@ -12,7 +12,9 @@ public struct ImportResult: Sendable, Equatable {
 @MainActor @Observable
 public final class FollowStore {
     public private(set) var people: [Person] = []
-    private let fileURL: URL
+    /// A plain message when the last save failed; nil after a successful save.
+    public private(set) var lastSaveError: String?
+    private var fileURL: URL
 
     public init(directory: URL) {
         fileURL = directory.appendingPathComponent("follows.json")
@@ -59,10 +61,23 @@ public final class FollowStore {
         return ImportResult(added: added, skippedDuplicates: dupes, skippedInvalid: invalid)
     }
 
+    /// Writes `follows.json`. Records `lastSaveError` on failure, clears it on success, and rethrows.
     public func save() throws {
-        try FileManager.default.createDirectory(at: fileURL.deletingLastPathComponent(), withIntermediateDirectories: true)
-        let data = try Self.encoder.encode(people)
-        try data.write(to: fileURL, options: .atomic)
+        do {
+            try FileManager.default.createDirectory(at: fileURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+            let data = try Self.encoder.encode(people)
+            try data.write(to: fileURL, options: .atomic)
+            lastSaveError = nil
+        } catch {
+            lastSaveError = "Couldn't save your following list: \(error.localizedDescription)"
+            throw error
+        }
+    }
+
+    /// Point the store at another directory and save the current list there.
+    public func moveStorage(to directory: URL) {
+        fileURL = directory.appendingPathComponent("follows.json")
+        try? save()
     }
 
     private static let encoder: JSONEncoder = {
