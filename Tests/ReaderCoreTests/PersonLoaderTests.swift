@@ -90,7 +90,6 @@ struct PersonLoaderTests {
     @Test func contactBeatsFeedAndFeedIsNotFetched() async {
         let known = URL(string: "https://dave.example/known.xml")!
         let (p, stub) = await load([Self.vcfURL: StubResponse(body: Self.card),
-                                    Self.feedURL: StubResponse(body: Self.rss),
                                     known.absoluteString: StubResponse(body: Self.rss)], knownFeed: known)
         #expect(p.name == "Dave Contact")
         #expect(!stub.requested.contains(known))
@@ -168,5 +167,21 @@ struct PersonLoaderTests {
         let (b, _) = await load([Self.aboutURL: StubResponse(body: "# \(long)")])
         #expect(b.name.count == 120)
         #expect(b.name.hasSuffix("…"))
+    }
+
+    @Test func controlOnlyTitleFallsThrough() async {
+        let (p, _) = await load([Self.aboutURL: StubResponse(body: "---\ntitle: \"\\u0007\"\n---\nHi"), Self.vcfURL: StubResponse(body: Self.card)])
+        #expect(p.name == "Dave Contact")
+    }
+
+    @Test func summaryCleanedAndCapped() async {
+        let long = String(repeating: "y", count: 400)
+        let (p, _) = await load([Self.aboutURL: StubResponse(body: "---\nsummary: \"a\\n  b\"\n---\nHi")])
+        #expect(p.summary == "a b")
+        let (q, _) = await load([Self.aboutURL: StubResponse(body: "---\nsummary: \(long)\n---\nHi")])
+        #expect(q.summary?.count == 280)
+        #expect(q.summary?.hasSuffix("…") == true)
+        let (r, _) = await load([Self.aboutURL: StubResponse(body: "---\nsummary: \"\\u0007\"\ndescription: D\n---\nHi")])
+        #expect(r.summary == "D")
     }
 }

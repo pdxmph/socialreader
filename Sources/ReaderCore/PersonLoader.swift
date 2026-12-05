@@ -57,21 +57,21 @@ public struct PersonLoader: Sendable {
         var summary: String?
         if let text = probe?.about {
             let fm = FrontMatter.split(text)
-            name = nonEmpty(fm.meta["title"]) ?? nonEmpty(fm.meta["name"]) ?? firstHeading(fm.body)
-            summary = nonEmpty(fm.meta["summary"]) ?? nonEmpty(fm.meta["description"])
+            name = clean(fm.meta["title"]) ?? clean(fm.meta["name"]) ?? firstHeading(fm.body)
+            summary = clean(fm.meta["summary"], max: 280) ?? clean(fm.meta["description"], max: 280)
         }
-        if name == nil { name = nonEmpty(parsed?.contact?.name) }
+        if name == nil { name = clean(parsed?.contact?.name) }
         if name == nil, let feed, probe?.unreachable != true {
             name = await feedTitle(feed, fetcher: fetcher, deadline: deadline)
         }
-        return PersonProfile(key: key, name: clean(name) ?? hostName(key, site), summary: summary, site: site, files: files,
+        return PersonProfile(key: key, name: name ?? hostName(key, site), summary: summary, site: site, files: files,
                              about: parsed?.about, aboutBase: probe?.aboutURL ?? probe?.origin,
                              following: parsed?.following, contact: parsed?.contact, feed: feed,
                              unreachable: probe?.unreachable ?? false)
     }
 
-    /// Whitespace and control characters become single spaces; at most 120 characters.
-    private static func clean(_ s: String?) -> String? {
+    /// Whitespace and control characters become single spaces; at most `max` characters.
+    private static func clean(_ s: String?, max: Int = 120) -> String? {
         guard let s else { return nil }
         var out = ""
         var pendingSpace = false
@@ -85,7 +85,7 @@ public struct PersonLoader: Sendable {
             }
         }
         if out.isEmpty { return nil }
-        return out.count > 120 ? String(out.prefix(119)) + "…" : out
+        return out.count > max ? String(out.prefix(max - 1)) + "…" : out
     }
 
     private static func nonEmpty(_ s: String?) -> String? {
@@ -95,7 +95,7 @@ public struct PersonLoader: Sendable {
 
     private static func firstHeading(_ body: String) -> String? {
         for line in body.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline) {
-            if let m = line.wholeMatch(of: /#[ \t]+(.+?)(?:[ \t]+#+)?[ \t]*/), let t = nonEmpty(String(m.1)) { return t }
+            if let m = line.wholeMatch(of: /#[ \t]+(.+?)(?:[ \t]+#+)?[ \t]*/), let t = clean(String(m.1)) { return t }
         }
         return nil
     }
@@ -106,6 +106,6 @@ public struct PersonLoader: Sendable {
             guard r.status == 200, let text = r.text else { return nil }
             return FeedParser.parse(text, baseURL: r.finalURL, maxItems: 1)?.title
         }
-        return nonEmpty(title ?? nil)
+        return clean(title ?? nil)
     }
 }
