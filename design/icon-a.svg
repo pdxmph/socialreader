@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SocialReader icon variant A: the SocialSpec mark (arch and three dots) with a reading motif. The mark belongs to SocialSpec. -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+<rect width="1024" height="1024" fill="#FAF6EF"/>
+<path d="M195,800 Q195,838 235,838 L790,838 Q830,838 830,800 L830,470 C830,310 690,205 512,205 C334,205 195,310 195,470 Z" fill="#000"/>
+<circle cx="312" cy="470" r="70" fill="#BA8ED8"/>
+<circle cx="512" cy="440" r="106" fill="#F5D27C"/>
+<circle cx="712" cy="470" r="70" fill="#6FCB7B"/>
+<rect x="300" y="560" width="424" height="330" rx="26" fill="#FAF6EF"/>
+<g stroke="#000" stroke-width="26" stroke-linecap="round"><line x1="352" y1="634" x2="672" y2="634"/><line x1="352" y1="702" x2="672" y2="702"/><line x1="352" y1="770" x2="672" y2="770"/><line x1="352" y1="838" x2="560" y2="838"/></g>
+</svg>
