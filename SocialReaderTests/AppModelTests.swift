@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+import Observation
 @testable import ReaderCore
 import SocialSpecCore
 @testable import SocialReader
@@ -447,9 +448,18 @@ struct AppModelTests {
         let key = seed(m, "https://bob.example", name: "Bob")
         m.resume(); await m.probeTask?.value
         #expect(m.follows.people.first { $0.id == key }?.lastProbeAttempt != nil)
-        let before = f.count("https://bob.example/.well-known/about.md")
-        m.resume()
-        #expect(m.probeTask == nil || f.count("https://bob.example/.well-known/about.md") == before)
+        let about = "https://bob.example/.well-known/about.md"
+        let before = f.count(about)
+        #expect(before == 1)
+        let task = m.probeTask
+        m.resume()                                   // inside the 15 minute gap: no new pass
+        #expect(m.probeTask == task)
+        await m.probeTask?.value
+        #expect(f.count(about) == before)
+        // After the gap it is tried again.
+        m.follows.update(key) { $0.lastProbeAttempt = Date().addingTimeInterval(-1200); $0.probedAt = days(2) }
+        m.resume(); await m.probeTask?.value
+        #expect(f.count(about) == before + 1)
     }
 
     @Test func refreshAllWithNothingStaleDoesNoWork() async throws {
@@ -477,6 +487,19 @@ struct AppModelTests {
         m.follows.update(bob.id) { $0.name = "Robert" }
         #expect(m.latestListing.rows.first?.personName == "Robert")
     }
+
+    @Test func theCachedListingReRendersWhenFeedsChange() async throws {
+        let m = model([:])
+        var bob = person("https://bob.example", name: "Bob", files: [.about])
+        bob.feed = URL(string: "https://bob.example/feed.xml")
+        m.follows.follow(bob)
+        _ = m.latestListing                          // primes the cache; the next read is a cache hit
+        var fired = false
+        withObservationTracking { _ = m.latestListing } onChange: { fired = true }
+        #expect(!fired)
+        m.setFeeds([:])
+        #expect(fired)
+    }
 }
 
 @MainActor
@@ -492,25 +515,9 @@ struct ImportFollowingTests {
         #expect(SettingsView.peopleCount(2) == "2 people")
     }
 
-    @Test func plainMessagesOnFailure() async {
-        let f = TableFetcher([:])
-        let model = AppModel(fetcher: f, directory: tempDir(), extractor: NoExtractor(), startersURL: nil)
-        #expect(await model.importFollowing(fromText: "nope.example/x.opml") == "Couldn't fetch that list.")
-        #expect(await model.importFollowing(fromText: "not a url") == "That doesn't look like a web address.")
-    }
-}
-
-@MainActor
-struct ImportFollowingTests {
-    @Test func importsAndReportsAddedAndSkipped() async {
-        let f = TableFetcher(["https://x.example/following.opml": opml])
-        let model = AppModel(fetcher: f, directory: tempDir(), extractor: NoExtractor(), startersURL: nil)
-        model.follows.follow(person("https://bob.example", name: "Bob"))
-        let msg = await model.importFollowing(fromText: "x.example/following.opml")
-        #expect(msg == "Added 1, skipped 1")
-        #expect(model.follows.people.count == 2)
-        #expect(SettingsView.peopleCount(1) == "1 person")
-        #expect(SettingsView.peopleCount(2) == "2 people")
+    @Test func summaryCountsEntriesSkippedForBeingOverTheLimit() {
+        let r = ImportResult(added: 2, skippedDuplicates: 1, skippedInvalid: 1, skippedOverLimit: 3)
+        #expect(AppModel.importSummary(r) == "Added 2, skipped 5")
     }
 
     @Test func plainMessagesOnFailure() async {

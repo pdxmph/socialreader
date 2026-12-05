@@ -103,4 +103,46 @@ struct LatestListingTests {
         #expect(!rows[3].headlineIsBody)                        // an unrelated title keeps title plus excerpt
         #expect(rows[3].excerpt == "Foo bar baz qux")
     }
+
+    private func excerpt(_ summary: String) -> String? {
+        let a = Self.person("a.example", name: "Ann")
+        let feeds = Dictionary(uniqueKeysWithValues: [Self.feed(a, [Self.item("1", title: "Title", summary: summary, at: 1)])])
+        return buildLatestListing(feeds, people: [a]).rows.first?.excerpt
+    }
+
+    @Test func aLoneAngleBracketIsKeptAsText() {
+        #expect(excerpt("I <3 swift") == "I <3 swift")
+        #expect(excerpt("a < b > c") == "a < b > c")
+        #expect(excerpt("Hello <") == "Hello <")
+        #expect(excerpt("Hello <b unfinished") == "Hello <b unfinished")
+        #expect(excerpt("<p>Hi <b>there</b></p>") == "Hi there")
+    }
+
+    @Test func scriptAndStyleContentIsDropped() {
+        #expect(excerpt("<script>alert(1)</script>Hello <style>p { color: red }</style>world") == "Hello world")
+        #expect(excerpt("Hi <SCRIPT type=x>bad()</SCRIPT> there") == "Hi there")
+    }
+
+    @Test func aTitleEndingInAnEllipsisWithNoSummaryIsShownAtBodyWeight() {
+        let a = Self.person("a.example", name: "Ann")
+        let feeds = Dictionary(uniqueKeysWithValues: [Self.feed(a, [
+            Self.item("1", title: "Foo bar....", summary: nil, at: 3),
+            Self.item("2", title: "Foo bar…", summary: nil, at: 2),
+            Self.item("3", title: "Plain title", summary: nil, at: 1)])])
+        let rows = buildLatestListing(feeds, people: [a]).rows
+        #expect(rows[0].headline == "Foo bar....")
+        #expect(rows[0].headlineIsBody && rows[0].excerpt == nil)
+        #expect(rows[1].headlineIsBody)
+        #expect(!rows[2].headlineIsBody)
+    }
+
+    @Test func aVeryShortTitleDoesNotCountAsACopyOfTheSummary() {
+        let a = Self.person("a.example", name: "Ann")
+        let feeds = Dictionary(uniqueKeysWithValues: [Self.feed(a, [
+            Self.item("1", title: "A...", summary: "Anything goes here", at: 2),
+            Self.item("2", title: "Re", summary: "Really long reply text", at: 1)])])
+        let rows = buildLatestListing(feeds, people: [a]).rows
+        #expect(rows[0].headline == "A..." && rows[0].excerpt == "Anything goes here" && !rows[0].headlineIsBody)
+        #expect(rows[1].headline == "Re" && !rows[1].headlineIsBody)
+    }
 }

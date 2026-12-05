@@ -33,7 +33,8 @@ final class AppModel {
     /// Cached feeds by URL, as of the last refresh.
     private(set) var feeds: [URL: CachedFeed] = [:]
     private(set) var isStarting = false
-    @ObservationIgnored private var feedsVersion = 0
+    /// Bumped with every change to `feeds`; observed, so a cached `latestListing` still re-renders its readers.
+    private var feedsVersion = 0
     @ObservationIgnored private var listingKey: ListingKey?
     @ObservationIgnored private var listingCache = LatestListing(rows: [], unreachable: [])
     private struct ListingKey: Equatable {
@@ -170,7 +171,7 @@ final class AppModel {
         let r = await Deadline.run(refreshDeadline) { await fetcher.get(url, headers: ["Accept": "text/x-opml, text/xml, */*;q=0.5"]) }
         guard let r, (200..<300).contains(r.status), let body = r.text else { return "Couldn't fetch that list." }
         let result = follows.importOPML(body)
-        if result.added == 0 && result.skippedDuplicates == 0 && result.skippedInvalid == 0 {
+        if result.added == 0 && result.skipped == 0 {
             return "Couldn't find any sites in that file."
         }
         if result.added > 0 {
@@ -181,34 +182,7 @@ final class AppModel {
     }
 
     static func importSummary(_ r: ImportResult) -> String {
-        "Added \(r.added), skipped \(r.skippedDuplicates + r.skippedInvalid)"
-    }
-
-    // MARK: Importing
-
-    /// Merges a following list from a URL (a bare host works too). Returns what to tell the person.
-    func importFollowing(fromText text: String) async -> String {
-        let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !t.isEmpty, !t.contains(" "), let url = URL(string: t.contains("://") ? t : "https://" + t),
-              ["http", "https"].contains(url.scheme?.lowercased() ?? ""), url.host() != nil else {
-            return "That doesn't look like a web address."
-        }
-        let fetcher = self.fetcher
-        let r = await Deadline.run(refreshDeadline) { await fetcher.get(url, headers: ["Accept": "text/x-opml, text/xml, */*;q=0.5"]) }
-        guard let r, (200..<300).contains(r.status), let body = r.text else { return "Couldn't fetch that list." }
-        let result = follows.importOPML(body)
-        if result.added == 0 && result.skippedDuplicates == 0 && result.skippedInvalid == 0 {
-            return "Couldn't find any sites in that file."
-        }
-        if result.added > 0 {
-            resume()
-            Task { await refreshAll(force: false) }
-        }
-        return Self.importSummary(result)
-    }
-
-    static func importSummary(_ r: ImportResult) -> String {
-        "Added \(r.added), skipped \(r.skippedDuplicates + r.skippedInvalid)"
+        "Added \(r.added), skipped \(r.skipped)"
     }
 
     // MARK: Probing
@@ -339,6 +313,11 @@ final class AppModel {
         return false
     }
 
+    func setFeeds(_ new: [URL: CachedFeed]) {
+        feeds = new
+        feedsVersion += 1
+    }
+
     /// Returns true when the pass hit the deadline.
     private func refreshOnce(force: Bool) async -> Bool {
         let urls = follows.people.compactMap(\.feed)
@@ -352,8 +331,7 @@ final class AppModel {
             for u in urls { if let c = await cache.get(u) { cached[u] = c } }
             result = cached
         }
-        feeds = result ?? [:]
-        feedsVersion += 1
+        setFeeds(result ?? [:])
         follows.batch {
             for p in follows.people {
                 guard let u = p.feed, let newest = feeds[u]?.items.compactMap(\.date).max() else { continue }

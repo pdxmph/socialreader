@@ -46,6 +46,8 @@ public func buildLatestListing(_ feeds: [URL: CachedFeed], people: [Person]) -> 
         var isBody = false
         if !title.isEmpty && !summary.isEmpty && repeats(title, summary) {
             headline = summary; excerpt = nil; isBody = true
+        } else if !title.isEmpty && summary.isEmpty && endsInEllipsis(title) {
+            headline = title; excerpt = nil; isBody = true      // a microblog post cut short by the feed
         } else if !title.isEmpty {
             headline = title; excerpt = summary.isEmpty ? nil : truncated(summary)
         } else if !summary.isEmpty {
@@ -66,17 +68,37 @@ public func buildLatestListing(_ feeds: [URL: CachedFeed], people: [Person]) -> 
     return LatestListing(rows: rows, unreachable: unreachable)
 }
 
-/// Tags dropped and whitespace collapsed; only the first 2000 characters are looked at.
+/// The feed parser has already turned summaries into plain text with entities decoded, so this only
+/// guards against markup that survived: tags dropped (and the text of script and style), whitespace collapsed,
+/// first 2000 characters only. A `<` starts a tag only before a letter, `/` or `!`, and only if a `>` follows;
+/// otherwise it is ordinary text ("I <3 swift", "a < b").
 private func plainText(_ s: String?) -> String {
     guard let s else { return "" }
+    let chars = Array(s.prefix(2000))
     var out = ""
-    var inTag = false
-    for ch in s.prefix(2000) {
-        if inTag { if ch == ">" { inTag = false; out.append(" ") } }
-        else if ch == "<" { inTag = true }
-        else { out.append(ch) }
+    var i = 0
+    while i < chars.count {
+        let c = chars[i]
+        guard c == "<", i + 1 < chars.count, chars[i + 1].isLetter || chars[i + 1] == "/" || chars[i + 1] == "!",
+              let close = chars[(i + 1)...].firstIndex(of: ">") else {
+            out.append(c); i += 1; continue
+        }
+        let name = String(chars[(i + 1)..<close]).prefix { $0.isLetter }.lowercased()
+        i = close + 1
+        if name == "script" || name == "style" {
+            // Skip to the matching close tag; with none, drop the rest.
+            let rest = String(chars[i...]).lowercased()
+            if let end = rest.range(of: "</\(name)"), let gt = rest[end.upperBound...].firstIndex(of: ">") {
+                i += rest.distance(from: rest.startIndex, to: gt) + 1
+            } else { i = chars.count }
+        }
+        out.append(" ")
     }
     return out.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
+}
+
+private func endsInEllipsis(_ t: String) -> Bool {
+    t.hasSuffix("…") || t.hasSuffix("..")
 }
 
 /// Lower-cased, whitespace collapsed, without a trailing "…" or run of dots.
@@ -89,7 +111,7 @@ private func normalized(_ s: String) -> String {
 /// A title that is a truncated copy of the summary (or the other way round).
 private func repeats(_ title: String, _ summary: String) -> Bool {
     let t = normalized(title), s = normalized(summary)
-    guard !t.isEmpty, !s.isEmpty else { return false }
+    guard t.count >= 3, s.count >= 3 else { return false }
     return s.hasPrefix(t) || t.hasPrefix(s)
 }
 
