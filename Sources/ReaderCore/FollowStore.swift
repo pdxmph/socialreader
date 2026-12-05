@@ -74,8 +74,8 @@ public final class FollowStore {
         }
     }
 
-    /// Point the store at another directory and save the current list there.
-    public func moveStorage(to directory: URL) {
+    /// For tests only: repoints the store at another directory and overwrites its follows.json without loading it.
+    func moveStorage(to directory: URL) {
         fileURL = directory.appendingPathComponent("follows.json")
         try? save()
     }
