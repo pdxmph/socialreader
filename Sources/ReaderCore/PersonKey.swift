@@ -20,12 +20,20 @@ public struct PersonKey: Hashable, Codable, Sendable {
     /// Nil for anything that isn't an http(s) URL with a host.
     public init?(site: URL) {
         guard let scheme = site.scheme?.lowercased(), scheme == "http" || scheme == "https",
-              var host = site.host(percentEncoded: false)?.lowercased(), !host.isEmpty
+              var host = site.host(percentEncoded: false)?.lowercased()
         else { return nil }
         if host.hasPrefix("www.") { host.removeFirst(4) }
-        if let port = site.port { host += ":\(port)" }
+        if host.hasSuffix(".") { host.removeLast() }
+        guard !host.isEmpty else { return nil }
         var segments = site.path.split(separator: "/").map(String.init)
-        if SharedHosts.pathBased.contains(host) { segments = Array(segments.prefix(1)) }
+        if SharedHosts.pathBased.contains(host) {
+            // A bare shared host (no first segment) isn't a person.
+            guard let first = segments.first else { return nil }
+            segments = [first]
+        }
+        if host.contains(":") { host = "[\(host)]" }  // IPv6 literal
+        // The key carries no scheme and the app only fetches https, so drop 443 and 80 whatever the scheme.
+        if let port = site.port, port != 443, port != 80 { host += ":\(port)" }
         self.raw = ([host] + segments).joined(separator: "/")
     }
 
@@ -35,6 +43,8 @@ public struct PersonKey: Hashable, Codable, Sendable {
     public var isPathBased: Bool { SharedHosts.pathBased.contains(String(host)) }
 
     /// Where to look for `/.well-known/` SocialSpec files; nil on path-based shared hosts.
+    /// Always https, even for a site that was linked over http: App Transport Security
+    /// blocks cleartext, and Inspector probes http sites over https too.
     public var probeOrigin: URL? {
         isPathBased ? nil : URL(string: "https://\(host)")
     }

@@ -55,6 +55,31 @@ import Foundation
         #expect(key("ftp://dave.example/") == nil)
     }
 
+    @Test func defaultPortsAreDroppedOthersKept() {
+        #expect(key("https://dave.example:443/")?.raw == "dave.example")
+        #expect(key("http://dave.example:80/")?.raw == "dave.example")
+        #expect(key("https://dave.example:8443/")?.raw == "dave.example:8443")
+    }
+
+    @Test func trailingDotOnHostIsStripped() {
+        #expect(key("https://dave.example./blog")?.raw == "dave.example/blog")
+    }
+
+    @Test func emptyHostAfterWWWIsNil() {
+        #expect(key("https://www./") == nil)
+    }
+
+    @Test func bareSharedHostIsNotAPerson() {
+        #expect(key("https://medium.com") == nil)
+        #expect(key("https://medium.com/") == nil)
+        #expect(key("https://www.github.com/") == nil)
+    }
+
+    @Test func ipv6HostsAreBracketed() {
+        #expect(key("http://[::1]:8080/blog")?.raw == "[::1]:8080/blog")
+        #expect(key("https://[2001:db8::1]/")?.raw == "[2001:db8::1]")
+    }
+
     @Test func codableRoundTrip() throws {
         let k = try #require(key("https://medium.com/@jan"))
         let back = try JSONDecoder().decode(PersonKey.self, from: JSONEncoder().encode(k))
