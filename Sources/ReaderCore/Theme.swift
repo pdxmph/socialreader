@@ -54,7 +54,14 @@ public enum ThemeValidator {
     /// The result is lower-cased and is what the rule checks read. Text inside strings stays visible to those checks,
     /// which can only make them stricter.
     static func normalise(_ css: String) -> String {
-        let chars = Array(css.unicodeScalars)
+        // CSS preprocessing: CRLF, CR and FF all become one LF before anything is lexed.
+        var chars: [Unicode.Scalar] = []
+        var afterCR = false
+        for c in css.unicodeScalars {
+            defer { afterCR = (c == "\r") }
+            if c == "\n", afterCR { continue }  // the LF of a CRLF; the CR already became LF
+            chars.append(c == "\r" || c == "\u{0C}" ? "\n" : c)
+        }
         var out = String.UnicodeScalarView()
         var i = 0
         var quote: Unicode.Scalar?

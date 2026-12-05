@@ -39,6 +39,21 @@ import SocialSpecCore
         }
     }
 
+    @Test func newlinesAreNormalisedBeforeLexing() {
+        let remote = "; background:url(http://x/y.png)} b{content:\"*/\"}"
+        for nl in ["\r\n", "\r", "\u{0C}", "\n"] {
+            #expect(throws: ThemeError.remoteURLNotAllowed) {
+                try ThemeValidator.validate("a{content:\"x\\\(nl)/*\"" + remote).get()
+            }
+            #expect(throws: ThemeError.remoteURLNotAllowed) {
+                try ThemeValidator.validate("a{content:\"x\\22\(nl)/*\"" + remote).get()
+            }
+            #expect(throws: ThemeError.importNotAllowed) {
+                try ThemeValidator.validate("a{content:\"\\\(nl)/*\"} @import 'x.css'; b{content:\"*/\"}").get()
+            }
+        }
+    }
+
     @Test func realCommentsStillStripped() throws {
         let css = "/* url(http://x) @import */ a{color:red}"
         #expect(try ThemeValidator.validate(css).get() == css)
