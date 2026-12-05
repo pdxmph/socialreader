@@ -23,8 +23,9 @@ struct LatestView: View {
                     NavigationLink(value: ReadingDestination(url: url, key: row.person, feedItemID: row.feedItemID)) {
                         LatestRowView(row: row)
                     }
+                    .themedRow()
                 } else {
-                    LatestRowView(row: row)
+                    LatestRowView(row: row).themedRow()
                 }
             }
             if let line = listing.unreachableLine {
@@ -33,8 +34,10 @@ struct LatestView: View {
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 }
+                .themedRow()
             }
         }
+        .themedScreen()
         .overlay {
             if listing.rows.isEmpty && !model.isRefreshing {
                 ContentUnavailableView("Nothing new yet. Pull to refresh.", systemImage: "clock")
@@ -62,6 +65,7 @@ private struct LatestRowView: View {
                 }
             }
             Text(row.headline)
+                .themedHeading()
                 .font(row.headlineIsBody ? .body : .headline)
                 .lineLimit(row.headlineIsBody ? 3 : 2)
             if let excerpt = row.excerpt {

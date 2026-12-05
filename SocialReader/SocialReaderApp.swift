@@ -33,8 +33,10 @@ struct RootView: View {
                     Tab("Latest", systemImage: "clock") { LatestView() }
                     Tab("Settings", systemImage: "gearshape") { SettingsView() }
                 }
+                .themedTint()
             }
         }
+        .environment(\.themeStyle, ThemeStyle(theme: model.themes.current))
         .task {
             model.resume()
             await model.refreshAll(force: false)

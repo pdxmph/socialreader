@@ -12,6 +12,7 @@ struct OnboardingView: View {
                 VStack(alignment: .leading, spacing: 8) {
                     Text("Who do you read?")
                         .font(.largeTitle.bold())
+                        .themedHeading()
                     Text("SocialReader follows people through SocialSpec, three small files on their own sites.")
                     Button("What's SocialSpec?") { showPublish = true }
                         .font(.subheadline)
@@ -56,6 +57,7 @@ struct OnboardingView: View {
             .frame(maxWidth: 520)
             .frame(maxWidth: .infinity)
         }
+        .themedScreen()
         .scrollBounceBehavior(.basedOnSize)
         .sheet(isPresented: $showPublish) { PublishYourOwnSheet() }
         .scrollDismissesKeyboard(.interactively)

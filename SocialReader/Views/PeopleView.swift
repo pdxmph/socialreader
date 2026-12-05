@@ -20,12 +20,14 @@ struct PeopleView: View {
                             NavigationLink(value: person.id) {
                                 PersonRow(person: person)
                             }
+                            .themedRow()
                         }
                     } header: {
                         if let title = section.title { Text(title) }
                     }
                 }
             }
+            .themedScreen()
             .navigationTitle("People")
             .navigationDestination(for: PersonKey.self) { PersonView(key: $0) }
             .refreshable { await model.refreshAll(force: true) }

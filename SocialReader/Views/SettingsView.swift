@@ -33,6 +33,7 @@ struct SettingsView: View {
                     }
                     .foregroundStyle(.primary)
                 }
+                .themedRow(grouped: true)
 
                 Section {
                     LabeledContent("You follow", value: Self.peopleCount(app.follows.people.count))
@@ -45,6 +46,7 @@ struct SettingsView: View {
                 } footer: {
                     Text(FollowSpecExport.caption)
                 }
+                .themedRow(grouped: true)
 
                 Section {
                     TextField("https://example.com/.well-known/following.opml", text: $importText)
@@ -63,18 +65,22 @@ struct SettingsView: View {
                 } footer: {
                     Text("Sites you don't follow yet are added. Everyone you already follow stays as they are.")
                 }
+                .themedRow(grouped: true)
 
                 Section("SocialSpec") {
                     NavigationLink("Publish your own") { PublishYourOwnView() }
                     NavigationLink("Check my site") { CheckMySiteView() }
                 }
+                .themedRow(grouped: true)
 
                 Section("About") {
                     LabeledContent("Version", value: version)
                     Link("socialspec.org", destination: Self.specURL)
                     Link("Privacy policy", destination: Self.privacyURL)
                 }
+                .themedRow(grouped: true)
             }
+            .themedScreen()
             .navigationTitle("Settings")
             .sheet(isPresented: $showTheme) { ThemeSheet().presentationDetents([.medium, .large]) }
             .sheet(item: $exportItem, onDismiss: { removeExport() }) { item in
