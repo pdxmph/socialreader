@@ -31,6 +31,8 @@ public struct ReadingPage: Sendable, Equatable {
     public var prev: URL?
     public var next: URL?
     public var person: PersonKey?
+    /// True when sanitizing threw: `bodyHTML` is empty and the page should say it couldn't be displayed.
+    public var sanitizeFailed: Bool = false
 }
 
 public struct ReaderPipeline: Sendable {
@@ -68,6 +70,11 @@ public struct ReaderPipeline: Sendable {
             }
             if let art = await extractor.extract(html: text, url: final) {
                 let clean = sanitizer.clean(html: art.html, base: final)
+                if clean.failed {
+                    return ReadingPage(source: .reader, url: final, title: art.title, byline: art.byline,
+                                       date: feedItem?.date, image: nil, bodyHTML: "", images: [],
+                                       prev: nil, next: nil, person: person, sanitizeFailed: true)
+                }
                 if !clean.html.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                     return ReadingPage(source: .reader, url: final, title: art.title, byline: art.byline,
                                        date: feedItem?.date, image: nil, bodyHTML: clean.html, images: clean.images,
@@ -83,6 +90,11 @@ public struct ReaderPipeline: Sendable {
     private func feedOrSafari(_ url: URL, _ item: CachedItem?, _ person: PersonKey?) -> ReadingPage {
         if let item, let html = item.contentHTML, !html.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             let clean = sanitizer.clean(html: html, base: item.url ?? url)
+            if clean.failed {
+                return ReadingPage(source: .feedContent, url: url, title: item.title, byline: nil, date: item.date,
+                                   image: nil, bodyHTML: "", images: [], prev: nil, next: nil, person: person,
+                                   sanitizeFailed: true)
+            }
             if !clean.html.isEmpty {
                 return ReadingPage(source: .feedContent, url: url, title: item.title, byline: nil, date: item.date,
                                    image: nil, bodyHTML: clean.html, images: clean.images,
@@ -111,7 +123,7 @@ public struct ReaderPipeline: Sendable {
             bodyHTML: clean.html, images: clean.images,
             prev: nonEmpty("urlPrev").flatMap { Self.httpURL($0, base: base) },
             next: nonEmpty("urlNext").flatMap { Self.httpURL($0, base: base) },
-            person: person)
+            person: person, sanitizeFailed: clean.failed)
     }
 
     static func isNonHTML(_ type: String) -> Bool {

@@ -258,4 +258,35 @@ struct ReaderPipelineTests {
         _ = await p.read(url, feedItem: nil, person: nil)
         #expect(f.requested.count == 1)
     }
+
+    // MARK: sanitizeFailed
+
+    func failing(_ routes: [String: StubResponse], extractor: StubExtractor = StubExtractor(result: nil)) -> ReaderPipeline {
+        var s = Sanitizer(); s.simulateFailure = true
+        return ReaderPipeline(fetcher: StubFetcher(routes), extractor: extractor, sanitizer: s)
+    }
+
+    @Test func sanitizeFailureIsReportedForMarkdown() async {
+        let p = failing([url.absoluteString: StubResponse(body: "# Hi", contentType: "text/markdown")])
+        let page = await p.read(url, feedItem: nil, person: nil)
+        #expect(page.source == .markdown)
+        #expect(page.sanitizeFailed)
+        #expect(page.bodyHTML.isEmpty)
+    }
+
+    @Test func sanitizeFailureIsReportedForReaderAndFeedContent() async {
+        let ex = StubExtractor(result: ExtractedArticle(title: "E", byline: nil, html: "<p>e</p>"))
+        let html = StubResponse(body: "<html><body>x</body></html>", contentType: "text/html")
+        let reader = await failing([url.absoluteString: html], extractor: ex).read(url, feedItem: nil, person: nil)
+        #expect(reader.source == .reader && reader.sanitizeFailed)
+
+        let item = CachedItem(id: "1", title: "T", url: url, date: nil, summary: nil, contentHTML: "<p>feed</p>")
+        let feed = await failing([:]).read(url, feedItem: item, person: nil)
+        #expect(feed.source == .feedContent && feed.sanitizeFailed)
+    }
+
+    @Test func sanitizeFailureIsFalseOnSuccess() async {
+        let (p, _) = pipeline([url.absoluteString: StubResponse(body: "# Hi", contentType: "text/markdown")])
+        #expect(await p.read(url, feedItem: nil, person: nil).sanitizeFailed == false)
+    }
 }

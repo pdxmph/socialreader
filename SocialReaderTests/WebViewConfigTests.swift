@@ -77,7 +77,7 @@ struct WebViewConfigTests {
     }
 
     /// The real display path: page HTML with loopback loads that must be blocked, plus one listed image.
-    @Test func displayViewBlocksNetworkAndServesOnlyListedImage() async throws {
+    @Test(.timeLimit(.minutes(1))) func displayViewBlocksNetworkAndServesOnlyListedImage() async throws {
         let listener = try NWListener(using: .tcp, on: .any)
         let hits = HitCounter()
         listener.newConnectionHandler = { conn in hits.increment(); conn.cancel() }

@@ -34,3 +34,12 @@ struct PersonActionTests {
         }
     }
 }
+
+struct ReadingRoutingTests {
+    @Test func linksOnTheSameSiteKeepThePerson() {
+        let key = PersonKey(site: URL(string: "https://dave.example")!)!
+        #expect(ReadingView.key(for: URL(string: "https://dave.example/older")!, matching: key) == key)
+        #expect(ReadingView.key(for: URL(string: "https://other.example/x")!, matching: key) == nil)
+        #expect(ReadingView.key(for: URL(string: "https://dave.example/x")!, matching: nil) == nil)
+    }
+}

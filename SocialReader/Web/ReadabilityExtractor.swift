@@ -30,10 +30,12 @@ final class ReadabilityExtractor: ArticleExtracting {
         return try? String(contentsOf: u, encoding: .utf8)
     }
 
-    /// Drops `<script>`, `<link>` and `<meta>` before the page is loaded. Nil when the HTML can't be parsed.
+    /// Drops scripts (except JSON-LD data blocks), `<link>`, and `<meta http-equiv>` / `<meta charset>` before the
+    /// page is loaded. `meta[name]` and `meta[property]` stay so Readability can read bylines and titles; with page
+    /// JavaScript off they are inert. Nil when the HTML can't be parsed.
     nonisolated static func stripped(_ html: String) -> String? {
         guard let doc = try? SwiftSoup.parse(html) else { return nil }
-        guard (try? doc.select("script, link, meta").remove()) != nil else { return nil }
+        guard (try? doc.select(#"script:not([type="application/ld+json"]), link, meta[http-equiv], meta[charset]"#).remove()) != nil else { return nil }
         return try? doc.outerHtml()
     }
 

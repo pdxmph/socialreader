@@ -77,12 +77,41 @@ struct ReadabilityExtractorTests {
     }
 
     @Test func scriptLinkMetaAreStrippedBeforeLoading() {
-        let out = ReadabilityExtractor.stripped("<html><head><meta charset=utf-8><link rel=stylesheet href=x></head><body><script>1</script><p>keep</p></body></html>")
+        let out = ReadabilityExtractor.stripped("<html><head><meta charset=utf-8><meta http-equiv=refresh content=\"0;url=http://x\"><link rel=stylesheet href=x></head><body><script>1</script><p>keep</p></body></html>")
         #expect(out != nil)
         #expect(out?.contains("<script") == false)
         #expect(out?.contains("<link") == false)
         #expect(out?.contains("<meta") == false)
         #expect(out?.contains("keep") == true)
+    }
+
+    @Test func namedMetaAndJSONLDSurviveStripping() {
+        let out = ReadabilityExtractor.stripped("""
+            <html><head><meta name="author" content="Jan"><meta property="og:title" content="T">\
+            <script type="application/ld+json">{"@type":"Article"}</script><script>evil()</script></head><body></body></html>
+            """)
+        #expect(out?.contains("name=\"author\"") == true)
+        #expect(out?.contains("og:title") == true)
+        #expect(out?.contains("application/ld+json") == true)
+        #expect(out?.contains("evil()") == false)
+    }
+
+    @Test func bylineFromMetaAuthorComesThrough() async throws {
+        let html = try fixture("article")
+            .replacingOccurrences(of: "<p class=\"byline\">By Jan Example</p>", with: "")
+            .replacingOccurrences(of: "<head>", with: "<head><meta name=\"author\" content=\"Meta Author Name\">")
+        let a = try #require(await ReadabilityExtractor().extract(html: html, url: pageURL))
+        #expect(a.byline == "Meta Author Name")
+    }
+
+    @Test func imgOnerrorLoopDoesNotHangExtractor() async throws {
+        let hostile = try fixture("article")
+            .replacingOccurrences(of: "<body>", with: "<body><img src=x onerror=\"while(1){}\">")
+        let start = ContinuousClock.now
+        let a = await ReadabilityExtractor().extract(html: hostile, url: pageURL)
+        #expect(ContinuousClock.now - start < .seconds(8))
+        #expect(a != nil)
+        #expect(await ReadabilityExtractor().extract(html: try fixture("article"), url: pageURL) != nil)
     }
 
     @Test func extractorConfigIsNonPersistentWithBlockAll() async throws {

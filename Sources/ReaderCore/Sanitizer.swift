@@ -25,6 +25,9 @@ public struct Sanitizer: Sendable {
     private static let log = Logger(subsystem: "com.mph.SocialReader", category: "sanitizer")
     private static let encodeSet = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789")
 
+    /// Tests only: makes every `clean` report a failure, as if parsing had thrown.
+    var simulateFailure = false
+
     public init() {}
 
     /// Caps at `maxInputBytes` of UTF-8, snapped back to a scalar boundary.
@@ -43,6 +46,7 @@ public struct Sanitizer: Sendable {
 
     public func clean(html: String, base: URL) -> SanitizedHTML {
         let capped = Self.capped(html)
+        if simulateFailure { return SanitizedHTML(html: "", images: [], failed: true) }
         do {
             let doc = try SwiftSoup.parseBodyFragment(capped, base.absoluteString)
             try doc.select("script, style, iframe, object, embed, form, svg, noscript, template, title").remove()
