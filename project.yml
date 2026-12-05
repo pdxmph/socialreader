@@ -48,11 +48,6 @@ targets:
           - UIInterfaceOrientationPortraitUpsideDown
           - UIInterfaceOrientationLandscapeLeft
           - UIInterfaceOrientationLandscapeRight
-    entitlements:
-      path: SocialReader/SocialReader.entitlements
-      properties:
-        com.apple.security.application-groups:
-          - group.com.mph.SocialReader
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.mph.SocialReader
