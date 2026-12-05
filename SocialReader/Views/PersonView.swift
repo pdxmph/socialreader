@@ -11,6 +11,8 @@ enum PersonAction: Equatable {
     case unfollow(PersonKey)
     case read(url: URL, key: PersonKey?)
     case safari(URL)
+    /// Open "Publish your own" (from the missing-file hints).
+    case publish
 }
 
 struct PersonView: View {
@@ -25,6 +27,7 @@ struct PersonView: View {
     @State private var safariURL: SafariItem?
     @State private var contact: ContactItem?
     @State private var showTheme = false
+    @State private var showPublish = false
 
     var body: some View {
         content
@@ -36,6 +39,7 @@ struct PersonView: View {
             .sheet(item: $safariURL) { SafariView(url: $0.url).ignoresSafeArea() }
             .sheet(item: $contact) { ContactSheet(contact: $0.contact).ignoresSafeArea() }
             .sheet(isPresented: $showTheme) { ThemeSheet().presentationDetents([.medium, .large]) }
+            .sheet(isPresented: $showPublish) { PublishYourOwnSheet() }
             .task(id: key) {
                 app.follows.markVisited(key, at: .now)
                 // Popping back to this page re-runs the task; keep what is on screen (and its scroll position).
@@ -120,6 +124,7 @@ struct PersonView: View {
         case .unfollow(let k): app.follows.unfollow(k)
         case .read(let url, let k): pushedReading = ReadingDestination(url: url, key: k)
         case .safari(let url): safariURL = SafariItem(url: url)
+        case .publish: showPublish = true
         }
     }
 }
@@ -137,9 +142,9 @@ extension PersonView {
 
         private(set) var state: State = .loading
 
-        /// Probes the person and reads their cached posts; fetches the feed once if nothing is cached.
         var isLoaded: Bool { if case .loaded = state { return true } else { return false } }
 
+        /// Probes the person and reads their cached posts; fetches the feed once if nothing is cached.
         /// Shows the spinner only when nothing is loaded yet; a later load replaces the page in place.
         func load(key: PersonKey, app: AppModel, profile given: PersonProfile? = nil) async {
             if !isLoaded { state = .loading }
@@ -178,6 +183,8 @@ extension PersonView {
             if target == profile.key {
                 app.follows.follow(Person(id: target, name: profile.name, site: profile.site, feed: profile.feed,
                                           files: profile.files, probedAt: Date(), summary: profile.summary))
+                // Already probed, so no probe pass will refresh; fetch their posts for Latest now.
+                Task { await app.refreshAll(force: false) }
                 return
             }
             // A key that is neither this person nor in their following list came from a forged or stale link;
@@ -247,6 +254,7 @@ extension PersonView {
             case "unfollow": return key(param("key")).map(PersonAction.unfollow)
             case "read": return web(param("url")).map { .read(url: $0, key: key(param("key"))) }
             case "safari": return web(param("url")).map(PersonAction.safari)
+            case "publish": return .publish
             default: return nil
             }
         }

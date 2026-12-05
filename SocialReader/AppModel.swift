@@ -33,6 +33,9 @@ final class AppModel {
     /// Cached feeds by URL, as of the last refresh.
     private(set) var feeds: [URL: CachedFeed] = [:]
     private(set) var isStarting = false
+    /// Someone whose page should open as soon as People appears: set when you start from a SocialSpec person
+    /// who has no following list. People pushes their page and clears this.
+    var pendingPersonToShow: PersonKey?
     /// Bumped with every change to `feeds`; observed, so a cached `latestListing` still re-renders its readers.
     private var feedsVersion = 0
     @ObservationIgnored private var listingKey: ListingKey?
@@ -129,6 +132,7 @@ final class AppModel {
             }
             follows.follow(Person(id: key, name: profile.name, site: site, feed: profile.feed,
                                   files: profile.files, probedAt: Date(), summary: profile.summary))
+            if !profile.files.isEmpty { pendingPersonToShow = key }
         }
         guard !follows.people.isEmpty else {
             startError = "Couldn't read \(host)'s following list."

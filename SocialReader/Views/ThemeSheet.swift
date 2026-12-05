@@ -67,6 +67,40 @@ struct ThemeSheet: View {
         }
     }
 
+    /// Adds the theme at `url` and switches to it; returns the message to show, or nil on success.
+    /// The download keeps running if the deadline passes, so it may still add the theme to the list later,
+    /// but only an attempt that finished in time switches to it: the token is spent when the deadline fires.
+    static func add(from url: URL, themes: ThemeStore, fetcher: any Fetching, deadline: Duration) async -> String? {
+        let token = AddToken()
+        let outcome = await Deadline.run(deadline) { () -> String in
+            do {
+                let theme = try await themes.add(from: url, using: fetcher)
+                await token.select(theme, in: themes)
+                return ""
+            } catch let e as ThemeError {
+                return e.message
+            } catch {
+                return ThemeError.fetchFailed.message
+            }
+        }
+        guard let outcome else {
+            token.expire()
+            return ThemeError.fetchFailed.message
+        }
+        return outcome.isEmpty ? nil : outcome
+    }
+
+    /// One add attempt. After `expire()`, a late completion can't change the current theme.
+    @MainActor private final class AddToken: Sendable {
+        private var expired = false
+        func expire() { expired = true }
+        func select(_ theme: Theme, in themes: ThemeStore) {
+            // Deadline cancels the attempt the moment it fires, before `expire()` can run on the main actor.
+            guard !expired, !Task.isCancelled else { return }
+            themes.current = theme
+        }
+    }
+
     private func addTheme() async {
         let t = addressText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !t.isEmpty, !adding else { return }
@@ -78,21 +112,11 @@ struct ThemeSheet: View {
         adding = true
         addError = nil
         defer { adding = false }
-        let themes = app.themes, fetcher = app.fetcher
-        // The closure returns "" on success, else the message to show.
-        let outcome = await Deadline.run(.seconds(25)) { () -> String in
-            do {
-                let theme = try await themes.add(from: url, using: fetcher)
-                themes.current = theme
-                return ""
-            } catch let e as ThemeError {
-                return e.message
-            } catch {
-                return ThemeError.fetchFailed.message
-            }
+        if let message = await Self.add(from: url, themes: app.themes, fetcher: app.fetcher, deadline: .seconds(25)) {
+            addError = message
+        } else {
+            addressText = ""
         }
-        let message = outcome ?? ThemeError.fetchFailed.message
-        if message.isEmpty { addressText = "" } else { addError = message }
     }
 }
 
@@ -109,7 +133,7 @@ struct ThemeRow: View {
         HStack(spacing: 12) {
             ReadingWebView(html: PageTemplate.document(theme: theme, fontScale: 0.8, body: Self.sample, title: theme.name),
                            baseURL: nil, allowedImages: [], router: LinkRouter(known: []),
-                           onRoute: { _ in }, onAction: { _ in })
+                           onRoute: { _ in }, onAction: { _ in }, zoom: 0.8)
                 .frame(width: 150, height: 84)
                 .clipShape(RoundedRectangle(cornerRadius: 8))
                 .overlay(RoundedRectangle(cornerRadius: 8).stroke(.quaternary))

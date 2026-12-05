@@ -112,6 +112,96 @@ struct WebViewConfigTests {
         #expect(hits.value == 0)
     }
 
+    /// An allow-listed image on the phone's own network is never fetched.
+    @Test func imageHandlerRefusesLocalHosts() async throws {
+        let fetcher = RecordingFetcher(); fetcher.body = try makePNG(width: 4, height: 4)
+        let local = [URL(string: "http://192.168.1.1/a.png")!, URL(string: "https://localhost/a.png")!,
+                     URL(string: "https://printer.local/a.png")!, URL(string: "http://[::1]/a.png")!]
+        let handler = ImageSchemeHandler(allowedImages: Set(local), fetcher: fetcher)
+        for u in local {
+            let enc = try #require(u.absoluteString.addingPercentEncoding(withAllowedCharacters: .alphanumerics))
+            let url = try #require(URL(string: "socialreader-img:\(enc)"))
+            #expect(handler.allowedURL(for: url) == u)
+            #expect(await handler.image(for: url) == nil)
+        }
+        #expect(fetcher.requested.isEmpty)
+    }
+
+    /// Loads `html` in a real display web view and waits for the first finish.
+    private func loaded(_ html: String, zoom: Double = 1) async -> (ReadingWebView.Coordinator, AsyncStream<Void>.Iterator) {
+        let finished = AsyncStream<Void>.makeStream()
+        let view = ReadingWebView(html: html, baseURL: URL(string: "https://example.com/post"), allowedImages: [],
+                                  router: LinkRouter(known: []), fetcher: RecordingFetcher(),
+                                  onRoute: { _ in }, onAction: { _ in },
+                                  onLoadFinished: { finished.continuation.yield() }, zoom: zoom)
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 800))
+        let host = UIView(frame: window.bounds)
+        window.addSubview(host)
+        window.isHidden = false
+        let coordinator = view.makeCoordinator()
+        coordinator.attach(to: host, parent: view)
+        var it = finished.stream.makeAsyncIterator()
+        _ = await it.next()
+        return (coordinator, it)
+    }
+
+    private func view(_ html: String, zoom: Double, finished: @escaping () -> Void = {}) -> ReadingWebView {
+        ReadingWebView(html: html, baseURL: URL(string: "https://example.com/post"), allowedImages: [],
+                       router: LinkRouter(known: []), fetcher: RecordingFetcher(),
+                       onRoute: { _ in }, onAction: { _ in }, onLoadFinished: finished, zoom: zoom)
+    }
+
+    /// When WebKit's content process dies, the page is loaded again rather than left blank.
+    @Test(.timeLimit(.minutes(1))) func contentProcessTerminationReloads() async throws {
+        var (coordinator, finishes) = await loaded("<html><body><p>hi</p></body></html>")
+        let wv = try #require(coordinator.currentWebView)
+        coordinator.webViewWebContentProcessDidTerminate(wv)
+        _ = await finishes.next()
+        let text = try await wv.evaluateJavaScript("document.body.innerText", in: nil, contentWorld: .defaultClient) as? String
+        #expect(text == "hi")
+    }
+
+    /// A text-size change made while the page is still loading isn't lost when the new document replaces the old.
+    @Test(.timeLimit(.minutes(1))) func zoomChangedDuringLoadIsAppliedAtFinish() async throws {
+        let finished = AsyncStream<Void>.makeStream()
+        let html = "<html><body><p>hi</p></body></html>"
+        let first = view(html, zoom: 1, finished: { finished.continuation.yield() })
+        let host = UIView(frame: CGRect(x: 0, y: 0, width: 390, height: 800))
+        let coordinator = first.makeCoordinator()
+        coordinator.attach(to: host, parent: first)
+        // Wait until the web view exists and the load has started, then change the size before it finishes.
+        for _ in 0..<200 where coordinator.currentWebView?.isLoading != true { try await Task.sleep(for: .milliseconds(5)) }
+        coordinator.update(parent: view(html, zoom: 1.4, finished: { finished.continuation.yield() }))
+        var it = finished.stream.makeAsyncIterator()
+        _ = await it.next()
+        let wv = try #require(coordinator.currentWebView)
+        var zoom = ""
+        for _ in 0..<40 {
+            zoom = (try? await wv.evaluateJavaScript("document.documentElement.style.getPropertyValue('--zoom')",
+                                                     in: nil, contentWorld: .defaultClient) as? String) ?? ""
+            if zoom == "1.40" { break }
+            try await Task.sleep(for: .milliseconds(25))
+        }
+        #expect(zoom == "1.40")
+    }
+
+    /// A drag that starts while a restyled page is reloading wins over the pending scroll restore.
+    @Test func userScrollCancelsAPendingRestore() {
+        let c = ReadingWebView.Coordinator()
+        let g = c.beginRestore()
+        #expect(c.isCurrentRestore(g))
+        c.scrollViewWillBeginDragging(UIScrollView())
+        #expect(!c.isCurrentRestore(g))
+        let g2 = c.beginRestore()
+        #expect(c.isCurrentRestore(g2) && !c.isCurrentRestore(g))
+    }
+
+    /// The reader's place is measured from the top of the document, not from under the navigation bar.
+    @Test func documentScrollIgnoresTheTopInset() {
+        #expect(ReadingWebView.Coordinator.documentScrollY(contentOffsetY: -100, insetTop: 100) == 0)
+        #expect(ReadingWebView.Coordinator.documentScrollY(contentOffsetY: 400, insetTop: 100) == 500)
+    }
+
     @Test func navigationPolicy() throws {
         let action = try #require(URL(string: "socialreader-action:follow?site=https%3A%2F%2Fa%2Eexample"))
         let web = try #require(URL(string: "https://example.com/x"))

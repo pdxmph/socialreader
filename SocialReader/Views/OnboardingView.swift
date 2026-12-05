@@ -3,13 +3,19 @@ import SwiftUI
 struct OnboardingView: View {
     @Environment(AppModel.self) private var model
     @State private var site = ""
+    @State private var showPublish = false
     @FocusState private var focused: Bool
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
-                Text("Who do you read?")
-                    .font(.largeTitle.bold())
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Who do you read?")
+                        .font(.largeTitle.bold())
+                    Text("SocialReader follows people through SocialSpec, three small files on their own sites.")
+                    Button("What's SocialSpec?") { showPublish = true }
+                        .font(.subheadline)
+                }
                 VStack(alignment: .leading, spacing: 8) {
                     Text("Your site, or someone's whose reading you trust")
                         .font(.subheadline)
@@ -51,6 +57,7 @@ struct OnboardingView: View {
             .frame(maxWidth: .infinity)
         }
         .scrollBounceBehavior(.basedOnSize)
+        .sheet(isPresented: $showPublish) { PublishYourOwnSheet() }
         .scrollDismissesKeyboard(.interactively)
     }
 

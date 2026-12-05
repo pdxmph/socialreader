@@ -32,7 +32,13 @@ struct ReadingView: View {
         case timedOut
     }
 
-    private struct TaskID: Hashable { let destination: ReadingDestination; let attempt: Int }
+    struct TaskID: Hashable { let destination: ReadingDestination; let attempt: Int }
+    /// The load that put the current page on screen; nil until one has.
+    @State private var loadedID: TaskID?
+
+    /// Popping back to this page re-runs its task: a page already loaded for the same destination and attempt is kept,
+    /// with its scroll position. Retry bumps the attempt, so it always loads again.
+    nonisolated static func shouldLoad(_ id: TaskID, lastLoaded: TaskID?) -> Bool { id != lastLoaded }
 
     var body: some View {
         content
@@ -48,7 +54,7 @@ struct ReadingView: View {
             .sheet(isPresented: $showTheme) {
                 ThemeSheet().presentationDetents([.medium, .large])
             }
-            .task(id: TaskID(destination: destination, attempt: attempt)) { await load() }
+            .task(id: TaskID(destination: destination, attempt: attempt)) { await load(TaskID(destination: destination, attempt: attempt)) }
     }
 
     private var title: String {
@@ -143,7 +149,8 @@ struct ReadingView: View {
 
     // MARK: Loading
 
-    private func load() async {
+    private func load(_ id: TaskID) async {
+        if case .loaded = state, !Self.shouldLoad(id, lastLoaded: loadedID) { return }
         state = .loading
         let pipeline = app.pipeline
         let item = await feedItem()
@@ -152,6 +159,7 @@ struct ReadingView: View {
         guard !Task.isCancelled else { return }
         guard let page else { state = .timedOut; return }
         state = .loaded(page)
+        loadedID = id
         if page.source == .safari, !page.sanitizeFailed { safariCover = SafariItem(url: page.url) }
     }
 

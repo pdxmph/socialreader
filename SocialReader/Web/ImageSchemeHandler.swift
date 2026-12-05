@@ -34,7 +34,9 @@ final class ImageSchemeHandler: NSObject, WKURLSchemeHandler {
     }
 
     func image(for url: URL) async -> (data: Data, mime: String)? {
-        guard let target = allowedURL(for: url) else { return nil }
+        // Listed or not, nothing on the phone's own network is fetched.
+        guard let target = allowedURL(for: url), let host = target.host(percentEncoded: false),
+              !PersonKey.isLocalHost(host) else { return nil }
         let result = await fetcher.get(target, headers: ["Accept": "image/*"])
         guard (200..<300).contains(result.status), let body = result.body, body.count <= 2_000_000 else { return nil }
         return await Task.detached { Self.reencode(body) }.value

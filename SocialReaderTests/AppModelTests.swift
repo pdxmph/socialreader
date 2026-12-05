@@ -88,6 +88,58 @@ struct AppModelTests {
         #expect(p.probedAt != nil)
     }
 
+    /// Spec, Starting out: a SocialSpec person with no following list is followed, and their page is shown first.
+    @Test func startFromASocialSpecPersonAsksToShowTheirPage() async throws {
+        let m = model(["https://alice.example/.well-known/about.md": "---\ntitle: Alice\n---\nHi"])
+        await m.start(from: URL(string: "https://alice.example")!)
+        #expect(m.pendingPersonToShow?.raw == "alice.example")
+    }
+
+    @Test func startFromAFollowingListShowsNoOneInParticular() async throws {
+        let m = model([
+            "https://alice.example/.well-known/about.md": "---\ntitle: Alice\n---\nHi",
+            "https://alice.example/.well-known/following.opml": opml,
+        ])
+        await m.start(from: URL(string: "https://alice.example")!)
+        #expect(m.pendingPersonToShow == nil)
+    }
+
+    /// Following from a person page (the toolbar or the page's own button) fetches their posts for Latest right away.
+    @Test func followingThePersonOnTheirPageRefreshesFeeds() async throws {
+        let feed = "https://alice.example/feed.xml"
+        let fetcher = TableFetcher([feed: rss("Alice")])
+        let m = model(fetcher)
+        let site = URL(string: "https://alice.example")!
+        let key = try #require(PersonKey(site: site))
+        let profile = PersonProfile(key: key, name: "Alice", summary: nil, site: site, files: [.about], about: nil,
+                                    aboutBase: nil, following: nil, contact: nil, feed: URL(string: feed), unreachable: false)
+        PersonView.Model().follow(key, profile: profile, app: m)
+        #expect(m.follows.people.map(\.id) == [key])
+        for _ in 0..<100 where m.feeds[URL(string: feed)!] == nil { try await Task.sleep(for: .milliseconds(20)) }
+        #expect(m.feeds[URL(string: feed)!]?.items.count == 1)
+    }
+
+    /// A late theme download must not switch the theme after the 25 s deadline has already reported a failure.
+    @Test func aThemeThatArrivesAfterTheDeadlineIsNotSelected() async throws {
+        let css = "https://late.example/t.css"
+        let fetcher = TableFetcher([css: "/* Late: a theme */ body { color: #333 }"], delays: [css: .milliseconds(400)])
+        let m = model(fetcher)
+        let before = m.themes.current.id
+        let message = await ThemeSheet.add(from: URL(string: css)!, themes: m.themes, fetcher: fetcher, deadline: .milliseconds(50))
+        #expect(message != nil)
+        try await Task.sleep(for: .milliseconds(700))
+        #expect(m.themes.current.id == before)
+    }
+
+    @Test func aThemeThatArrivesInTimeIsSelected() async throws {
+        let css = "https://ok.example/t.css"
+        let fetcher = TableFetcher([css: "/* OK: a theme */ body { color: #333 }"])
+        let m = model(fetcher)
+        let message = await ThemeSheet.add(from: URL(string: css)!, themes: m.themes, fetcher: fetcher, deadline: .seconds(5))
+        #expect(message == nil)
+        #expect(m.themes.current.id != Theme.defaultID)
+    }
+
     @Test func unreachableSiteShowsAPlainError() async {
         let m = model([:])
         await m.start(from: URL(string: "https://nowhere.example")!)
