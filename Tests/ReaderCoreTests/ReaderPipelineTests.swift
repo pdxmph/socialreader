@@ -1,0 +1,157 @@
+import Foundation
+import Testing
+import SocialSpecCore
+@testable import ReaderCore
+
+struct StubExtractor: ArticleExtracting {
+    var result: ExtractedArticle?
+    var calls = Counter()
+    final class Counter: @unchecked Sendable {
+        private let l = NSLock(); private var n = 0
+        var count: Int { l.withLock { n } }
+        func bump() { l.withLock { n += 1 } }
+    }
+    func extract(html: String, url: URL) async -> ExtractedArticle? { calls.bump(); return result }
+}
+
+struct ReaderPipelineTests {
+    let url = URL(string: "https://dave.example/post")!
+
+    func pipeline(_ routes: [String: StubResponse], extractor: StubExtractor = StubExtractor(result: nil)) -> (ReaderPipeline, StubFetcher) {
+        let f = StubFetcher(routes)
+        return (ReaderPipeline(fetcher: f, extractor: extractor, sanitizer: Sanitizer()), f)
+    }
+
+    @Test func markdownWhenServed() async {
+        let md = """
+        ---
+        title: Hello
+        author: Dave
+        pubDate: 2026-12-01T10:00:00Z
+        image: /cover.png
+        urlPrev: /older
+        urlNext: https://dave.example/newer
+        ---
+        # Body
+
+        Some **text** and [a link](/rel).
+        """
+        let (p, f) = pipeline([url.absoluteString: StubResponse(body: md, contentType: "text/markdown")])
+        let page = await p.read(url, feedItem: nil, person: nil)
+        #expect(page.source == .markdown)
+        #expect(page.title == "Hello")
+        #expect(page.byline == "Dave")
+        #expect(page.date == ISO8601DateFormatter().date(from: "2026-12-01T10:00:00Z"))
+        #expect(page.image == URL(string: "https://dave.example/cover.png"))
+        #expect(page.prev == URL(string: "https://dave.example/older"))
+        #expect(page.next == URL(string: "https://dave.example/newer"))
+        #expect(page.bodyHTML.contains("<strong>text</strong>"))
+        #expect(page.bodyHTML.contains("https://dave.example/rel"))
+        #expect(!page.bodyHTML.contains("title: Hello"))
+        #expect(f.requestedHeaders[url]?["Accept"] == "text/markdown, text/html;q=0.9")
+    }
+
+    @Test func markdownBaseIsFinalURL() async {
+        let r = StubResponse(body: "[x](rel)", contentType: "text/markdown", finalURL: "https://other.example/dir/page")
+        let (p, _) = pipeline([url.absoluteString: r])
+        let page = await p.read(url, feedItem: nil, person: nil)
+        #expect(page.bodyHTML.contains("https://other.example/dir/rel"))
+        #expect(page.url == URL(string: "https://other.example/dir/page"))
+    }
+
+    @Test func badFrontMatterValuesAreDropped() async {
+        let md = "---\ntitle: T\npubDate: nonsense\nurlNext: javascript:alert(1)\nurlPrev: mailto:a@b.c\n---\nhi"
+        let (p, _) = pipeline([url.absoluteString: StubResponse(body: md, contentType: "text/markdown")])
+        let page = await p.read(url, feedItem: nil, person: nil)
+        #expect(page.date == nil)
+        #expect(page.next == nil)
+        #expect(page.prev == nil)
+    }
+
+    @Test func rfc822DateParses() async {
+        let md = "---\npubDate: Tue, 01 Dec 2026 10:00:00 +0000\n---\nhi"
+        let (p, _) = pipeline([url.absoluteString: StubResponse(body: md, contentType: "text/markdown")])
+        let page = await p.read(url, feedItem: nil, person: nil)
+        #expect(page.date == ISO8601DateFormatter().date(from: "2026-12-01T10:00:00Z"))
+    }
+
+    @Test func markdownLabelledButHTMLIsSniffed() async {
+        let html = "<!DOCTYPE html><html><head><title>Hi</title></head><body><p>Real page</p></body></html>"
+        let ex = StubExtractor(result: ExtractedArticle(title: "Extracted", byline: nil, html: "<p>Extracted body</p>"))
+        let (p, _) = pipeline([url.absoluteString: StubResponse(body: html, contentType: "text/markdown")], extractor: ex)
+        let page = await p.read(url, feedItem: nil, person: nil)
+        #expect(page.source == .reader)
+        #expect(page.title == "Extracted")
+        #expect(ex.calls.count == 1)
+    }
+
+    @Test func alternateLinkFollowed() async {
+        let html = "<html><head><link rel=\"alternate\" type=\"text/markdown\" href=\"/post.md\"></head><body>x</body></html>"
+        let ex = StubExtractor(result: ExtractedArticle(title: "No", byline: nil, html: "<p>no</p>"))
+        let (p, f) = pipeline([
+            url.absoluteString: StubResponse(body: html, contentType: "text/html"),
+            "https://dave.example/post.md": StubResponse(body: "---\ntitle: Alt\n---\nAlt body", contentType: "text/markdown"),
+        ], extractor: ex)
+        let page = await p.read(url, feedItem: nil, person: nil)
+        #expect(page.source == .markdown)
+        #expect(page.title == "Alt")
+        #expect(page.bodyHTML.contains("Alt body"))
+        #expect(ex.calls.count == 0)
+        #expect(f.requested.count == 2)
+    }
+
+    @Test func readerWhenNoMarkdown() async {
+        let ex = StubExtractor(result: ExtractedArticle(title: "T", byline: "B", html: "<p>Hello <script>x</script>world</p>"))
+        let (p, _) = pipeline([url.absoluteString: StubResponse(body: "<html><body>x</body></html>", contentType: "text/html")], extractor: ex)
+        let page = await p.read(url, feedItem: nil, person: nil)
+        #expect(page.source == .reader)
+        #expect(page.title == "T")
+        #expect(page.byline == "B")
+        #expect(page.bodyHTML.contains("Hello"))
+        #expect(!page.bodyHTML.contains("script"))
+    }
+
+    @Test func feedContentWhenExtractorFails() async {
+        let item = CachedItem(id: "1", title: "Feed title", url: url, date: nil, summary: nil, contentHTML: "<p>From feed</p>")
+        let (p, _) = pipeline([url.absoluteString: StubResponse(body: "<html><body>x</body></html>", contentType: "text/html")])
+        let page = await p.read(url, feedItem: item, person: nil)
+        #expect(page.source == .feedContent)
+        #expect(page.title == "Feed title")
+        #expect(page.bodyHTML.contains("From feed"))
+    }
+
+    @Test func failedFetchFallsToFeedThenSafari() async {
+        let item = CachedItem(id: "1", title: "F", url: url, date: nil, summary: nil, contentHTML: "<p>From feed</p>")
+        let (p, _) = pipeline([:])  // 404
+        #expect(await p.read(url, feedItem: item, person: nil).source == .feedContent)
+        #expect(await p.read(url, feedItem: nil, person: nil).source == .safari)
+        let down = ReaderPipeline(fetcher: StubFetcher([:], networkFailure: true), extractor: StubExtractor(result: nil), sanitizer: Sanitizer())
+        #expect(await down.read(url, feedItem: item, person: nil).source == .feedContent)
+        #expect(await down.read(url, feedItem: nil, person: nil).source == .safari)
+    }
+
+    @Test func noFeedContentAndNoArticleIsSafari() async {
+        let (p, _) = pipeline([url.absoluteString: StubResponse(body: "<html></html>", contentType: "text/html")])
+        let page = await p.read(url, feedItem: nil, person: nil)
+        #expect(page.source == .safari)
+        #expect(page.url == url)
+    }
+
+    @Test func pdfGoesToSafari() async {
+        let ex = StubExtractor(result: ExtractedArticle(title: nil, byline: nil, html: "<p>x</p>"))
+        let item = CachedItem(id: "1", title: "F", url: url, date: nil, summary: nil, contentHTML: "<p>feed</p>")
+        for type in ["application/pdf", "image/png", "video/mp4", "audio/mpeg", "application/octet-stream", "application/zip"] {
+            let (p, _) = pipeline([url.absoluteString: StubResponse(body: "%PDF", contentType: type)], extractor: ex)
+            let page = await p.read(url, feedItem: item, person: nil)
+            #expect(page.source == .safari, "\(type)")
+        }
+        #expect(ex.calls.count == 0)
+    }
+
+    @Test func imagesCarriedFromSanitizer() async {
+        let md = "![a](https://dave.example/a.png)"
+        let (p, _) = pipeline([url.absoluteString: StubResponse(body: md, contentType: "text/markdown")])
+        let page = await p.read(url, feedItem: nil, person: nil)
+        #expect(page.images == [URL(string: "https://dave.example/a.png")!])
+    }
+}
