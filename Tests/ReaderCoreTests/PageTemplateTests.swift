@@ -148,4 +148,23 @@ import SocialSpecCore
         #expect(h.contains("class=\"notice\""))
         #expect(!h.contains("class=\"hints\""))
     }
+
+    @Test func escapesSpecialsFollowedByCombiningMarks() {
+        let mark = "\u{301}"
+        #expect(PageTemplate.esc("\"" + mark) == "&quot;" + mark)
+        #expect(PageTemplate.esc("<" + mark) == "&lt;" + mark)
+        #expect(PageTemplate.esc("&" + mark + "'" + mark + ">" + mark) == "&amp;" + mark + "&#39;" + mark + "&gt;" + mark)
+        // Text context, through the templates.
+        var p = readingPage(); p.title = "<" + mark + "script>"; p.byline = "\"" + mark
+        let r = PageTemplate.reading(p)
+        #expect(r.contains("&lt;" + mark + "script&gt;"))
+        #expect(r.contains("&quot;" + mark))
+        let doc = PageTemplate.document(theme: theme, fontScale: 1, body: "", title: "<" + mark + "b")
+        #expect(doc.contains("<title>&lt;" + mark + "b</title>"))
+        let h = PageTemplate.person(profile(name: "\"" + mark), posts: [], following: []).html
+        #expect(h.contains("&quot;" + mark))
+        #expect(!h.contains("<h1>\"" + mark))
+        // Attribute context: the escaper is the same one that builds href values.
+        #expect(PageTemplate.esc("x\"" + mark + " onmouseover=\"y") == "x&quot;" + mark + " onmouseover=&quot;y")
+    }
 }

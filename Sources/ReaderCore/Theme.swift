@@ -46,36 +46,52 @@ public enum ThemeValidator {
         return .success(css)
     }
 
+    /// One pass over the scalars, so a comment marker inside a string can't hide a rule (and vice versa).
+    /// - Strings (`"…"`, `'…'`) are kept, with `\"`, `\'` and backslash-newline handled; an unescaped newline ends
+    ///   an unterminated string, as in a browser, and one that runs to the end of the text just ends there.
+    /// - Comments are removed only outside strings.
+    /// - Escapes are decoded everywhere; decoded text is never re-lexed, so it can't open or close a comment or string.
+    /// The result is lower-cased and is what the rule checks read. Text inside strings stays visible to those checks,
+    /// which can only make them stricter.
     static func normalise(_ css: String) -> String {
-        var out = ""
-        var chars = Array(css)
+        let chars = Array(css.unicodeScalars)
+        var out = String.UnicodeScalarView()
         var i = 0
-        // Drop comments first, then decode escapes.
-        var noComments: [Character] = []
+        var quote: Unicode.Scalar?
+        func isHex(_ c: Unicode.Scalar) -> Bool { c.properties.isASCIIHexDigit }
+        func isNewline(_ c: Unicode.Scalar) -> Bool { c == "\n" || c == "\r" || c == "\u{0C}" }
         while i < chars.count {
-            if chars[i] == "/", i + 1 < chars.count, chars[i + 1] == "*" {
+            let c = chars[i]
+            if c == "\\" {
+                i += 1
+                guard i < chars.count else { break }
+                var hex = ""
+                while i < chars.count, hex.count < 6, isHex(chars[i]) { hex.unicodeScalars.append(chars[i]); i += 1 }
+                if hex.isEmpty {
+                    // Backslash-newline continues a string (and is nothing elsewhere); otherwise the next scalar, literally.
+                    if !isNewline(chars[i]) { out.append(chars[i]) }
+                    i += 1
+                } else {
+                    if let v = UInt32(hex, radix: 16), let sc = Unicode.Scalar(v) { out.append(sc) }
+                    if i < chars.count, chars[i].properties.isWhitespace { i += 1 }
+                }
+                continue
+            }
+            if let q = quote {
+                if c == q { quote = nil } else if isNewline(c) { quote = nil }
+                out.append(c); i += 1
+                continue
+            }
+            if c == "\"" || c == "'" { quote = c; out.append(c); i += 1; continue }
+            if c == "/", i + 1 < chars.count, chars[i + 1] == "*" {
                 i += 2
                 while i < chars.count, !(chars[i] == "*" && i + 1 < chars.count && chars[i + 1] == "/") { i += 1 }
                 i += 2
-            } else { noComments.append(chars[i]); i += 1 }
-        }
-        chars = noComments
-        i = 0
-        while i < chars.count {
-            let c = chars[i]
-            guard c == "\\", i + 1 < chars.count else { out.append(c); i += 1; continue }
-            i += 1
-            var hex = ""
-            while i < chars.count, hex.count < 6, chars[i].isHexDigit { hex.append(chars[i]); i += 1 }
-            if hex.isEmpty {
-                if chars[i] != "\n" { out.append(chars[i]) }
-                i += 1
-            } else {
-                if let v = UInt32(hex, radix: 16), let s = Unicode.Scalar(v) { out.unicodeScalars.append(s) }
-                if i < chars.count, chars[i].isWhitespace { i += 1 }
+                continue
             }
+            out.append(c); i += 1
         }
-        return out.lowercased()
+        return String(out).lowercased()
     }
 }
 

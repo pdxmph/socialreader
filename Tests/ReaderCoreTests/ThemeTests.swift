@@ -18,6 +18,32 @@ import SocialSpecCore
         }
     }
 
+    @Test func commentMarkersInsideStringsDoNotHideRules() {
+        #expect(throws: ThemeError.remoteURLNotAllowed) {
+            try ThemeValidator.validate("a{content:\"/*\"; background:url(http://x/y.png)} b{content:\"*/\"}").get()
+        }
+        #expect(throws: ThemeError.importNotAllowed) {
+            try ThemeValidator.validate("a{content:\"/*\"} @import 'x.css'; b{content:\"*/\"}").get()
+        }
+        #expect(throws: ThemeError.importNotAllowed) {
+            try ThemeValidator.validate("a{content:'\\'/*'} @import 'x.css'; b{content:'*/'}").get()
+        }
+    }
+
+    @Test func unterminatedStringDoesNotHideRules() {
+        #expect(throws: ThemeError.remoteURLNotAllowed) {
+            try ThemeValidator.validate("a{content:\"x; background:url(http://x/y.png)}").get()
+        }
+        #expect(throws: ThemeError.importNotAllowed) {
+            try ThemeValidator.validate("a{content:\"x\n} @import 'x';").get()
+        }
+    }
+
+    @Test func realCommentsStillStripped() throws {
+        let css = "/* url(http://x) @import */ a{color:red}"
+        #expect(try ThemeValidator.validate(css).get() == css)
+    }
+
     @Test func allowsDataURL() throws {
         let css = "a{background:url(data:image/png;base64,AAAA)} b{background:url( \"data:image/svg+xml,%3Csvg%3E\" )}"
         #expect(try ThemeValidator.validate(css).get() == css)
@@ -76,6 +102,7 @@ import SocialSpecCore
         #expect(t.name == "Sepia")
         s.current = t
         s.fontScale = 1.25
+        s.commitFontScale()
 
         let again = ThemeStore(directory: dir)
         #expect(again.themes.count == 5)

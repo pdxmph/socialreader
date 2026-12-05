@@ -43,11 +43,15 @@ public final class ThemeStore {
         set { if themes.contains(where: { $0.id == newValue.id }) { currentID = newValue.id; save() } }
     }
 
-    /// 0.8 to 1.6, applied as the page's root font size.
+    /// 0.8 to 1.6, applied as the page's root font size. Setting it does not write to disk (a slider fires on every
+    /// tick); the UI calls `commitFontScale()` when the drag ends. Other changes also save the current value.
     public var fontScale: Double {
         get { scale }
-        set { scale = Theme.clampScale(newValue); save() }
+        set { scale = Theme.clampScale(newValue) }
     }
+
+    /// Saves the font scale (and everything else) now.
+    public func commitFontScale() { save() }
 
     /// Fetches the CSS once, validates it and keeps it. Adding the same URL again replaces the earlier copy.
     @discardableResult

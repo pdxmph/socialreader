@@ -5,6 +5,8 @@ import SocialSpecCore
 /// Markdown and HTML bodies arrive already sanitized, and URLs are limited to a few schemes.
 /// The output has no `<script>`.
 public enum PageTemplate {
+    // `data:` for images and fonts: themes may embed data-URI fonts and backgrounds (the validator allows `url(data:`);
+    // the sanitizer strips data: images from site content, so pages can't use it.
     public static let csp = "default-src 'none'; img-src socialreader-img: data:; font-src data:; style-src 'unsafe-inline'"
     /// The most posts a person page lists.
     public static let maxPosts = 30
@@ -187,20 +189,21 @@ public enum PageTemplate {
 
     // MARK: - Helpers
 
+    /// Works on unicode scalars, not Characters: `"` or `<` followed by a combining mark is one Character
+    /// but must still be escaped.
     static func esc(_ s: String) -> String {
-        var out = ""
-        out.reserveCapacity(s.count)
-        for c in s {
+        var out = String.UnicodeScalarView()
+        for c in s.unicodeScalars {
             switch c {
-            case "&": out += "&amp;"
-            case "<": out += "&lt;"
-            case ">": out += "&gt;"
-            case "\"": out += "&quot;"
-            case "'": out += "&#39;"
+            case "&": out.append(contentsOf: "&amp;".unicodeScalars)
+            case "<": out.append(contentsOf: "&lt;".unicodeScalars)
+            case ">": out.append(contentsOf: "&gt;".unicodeScalars)
+            case "\"": out.append(contentsOf: "&quot;".unicodeScalars)
+            case "'": out.append(contentsOf: "&#39;".unicodeScalars)
             default: out.append(c)
             }
         }
-        return out
+        return String(out)
     }
 
     private static func excerpt(_ s: String) -> String {
