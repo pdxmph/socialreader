@@ -1,0 +1,10 @@
+# The factory's manifest for this app: `factory` (~/code/factory) reads it for build and release.
+slug: socialreader                  # dist folder and apps.json key
+name: "SocialReader"
+blurb: "Read the people of the independent web"
+project: project.yml           # relative; xcodegen is run before every build
+platforms:
+  ios:
+    scheme: SocialReader
+    bundle_id: com.mph.SocialReader
+    iconset: SocialReader/Assets.xcassets/AppIcon.appiconset   # the icon on the install page

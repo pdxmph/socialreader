@@ -1,0 +1,68 @@
+name: SocialReader
+options:
+  bundleIdPrefix: com.mph
+  deploymentTarget:
+    iOS: "26.0"
+  createIntermediateGroups: true
+packages:
+  ReaderCore:
+    path: .
+  FactoryUpdates:                      # in-app updates for ad hoc builds (factory: swift/FactoryUpdates)
+    path: ../factory/swift/FactoryUpdates
+settings:
+  base:
+    DEVELOPMENT_TEAM: WS4GXJ44LJ
+    CODE_SIGN_STYLE: Automatic
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    SWIFT_VERSION: "5.0"
+    SWIFT_DEFAULT_ACTOR_ISOLATION: MainActor
+    SWIFT_APPROACHABLE_CONCURRENCY: "YES"
+    TARGETED_DEVICE_FAMILY: "1,2"
+targets:
+  SocialReader:
+    type: application
+    platform: iOS
+    sources:
+      - path: SocialReader
+      - path: Shared
+    dependencies:
+      - package: ReaderCore
+        product: ReaderCore
+      - package: FactoryUpdates
+    info:
+      path: SocialReader/Info.plist
+      properties:
+        CFBundleDisplayName: "SocialReader"
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        UILaunchScreen: {}
+        ITSAppUsesNonExemptEncryption: false
+        # TestFlight rejects an iPad-capable app without these ("No orientations were specified").
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        UISupportedInterfaceOrientations~ipad:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+    entitlements:
+      path: SocialReader/SocialReader.entitlements
+      properties:
+        com.apple.security.application-groups:
+          - group.com.mph.SocialReader
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.mph.SocialReader
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+schemes:
+  SocialReader:
+    build:
+      targets:
+        SocialReader: all
+    run:
+      config: Debug
+    archive:
+      config: Release

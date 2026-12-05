@@ -4,3 +4,6 @@
 build/
 *.xcodeproj/xcuserdata/
 .superpowers/
+*.xcodeproj
+.DS_Store
+.swiftpm/
