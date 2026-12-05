@@ -127,6 +127,14 @@ struct WebViewConfigTests {
         #expect(NavigationPolicy.decide(url: page, type: .linkActivated, isMainFrame: true, expectingInitialLoad: false, currentURL: page) == .route(page))
         #expect(NavigationPolicy.decide(url: action, type: .formSubmitted, isMainFrame: true, expectingInitialLoad: false, currentURL: nil) == .cancel)
     }
+
+    @Test func zoomChangeDoesNotChangeLoadKey() {
+        func view(_ zoom: Double) -> ReadingWebView {
+            ReadingWebView(html: "<p>x</p>", baseURL: URL(string: "https://example.com/p"), allowedImages: [],
+                           router: LinkRouter(known: []), onRoute: { _ in }, onAction: { _ in }, zoom: zoom)
+        }
+        #expect(view(1).loadKey == view(1.4).loadKey)
+    }
 }
 
 import ImageIO

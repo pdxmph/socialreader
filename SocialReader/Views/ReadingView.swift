@@ -88,34 +88,32 @@ struct ReadingView: View {
 
     private func reading(_ page: ReadingPage) -> some View {
         let body = PageTemplate.reading(page)
-        let doc = PageTemplate.document(theme: app.themes.current, fontScale: app.themes.fontScale,
+        let doc = PageTemplate.document(theme: app.themes.current, fontScale: 1,
                                         body: body, title: page.title ?? page.url.host(percentEncoded: false) ?? "")
         let known = Set(app.follows.people.map(\.id))
         return ReadingWebView(html: doc, baseURL: page.url, allowedImages: Set(PageTemplate.allowedImages(for: page)),
                               router: LinkRouter(known: known),
                               onRoute: { handle($0) }, onAction: { url in
             if case .safari(let u)? = PersonView.Model.action(for: url) { safariSheet = SafariItem(url: u) }
-        })
+        }, zoom: app.themes.fontScale)
     }
 
     @ToolbarContentBuilder private var toolbar: some ToolbarContent {
-        if case .loaded(let page) = state, page.source != .safari, !page.sanitizeFailed {
-            if let prev = page.prev {
-                ToolbarItem(placement: .primaryAction) {
-                    Button("Previous", systemImage: "chevron.left") { push(prev) }
-                }
-            }
-            if let next = page.next {
-                ToolbarItem(placement: .primaryAction) {
-                    Button("Next", systemImage: "chevron.right") { push(next) }
-                }
-            }
-        }
         ToolbarItem(placement: .primaryAction) {
             Button("Theme and text size", systemImage: "textformat.size") { showTheme = true }
         }
         ToolbarItem(placement: .primaryAction) {
             Button("Open in Safari", systemImage: "safari") { safariSheet = SafariItem(url: pageURL) }
+        }
+        if case .loaded(let page) = state, page.source != .safari, !page.sanitizeFailed,
+           page.prev != nil || page.next != nil {
+            ToolbarItemGroup(placement: .bottomBar) {
+                Button("Previous", systemImage: "chevron.left") { page.prev.map(push) }
+                    .disabled(page.prev == nil)
+                Spacer()
+                Button("Next", systemImage: "chevron.right") { page.next.map(push) }
+                    .disabled(page.next == nil)
+            }
         }
     }
 
@@ -161,7 +159,7 @@ struct ReadingView: View {
     private func feedItem() async -> CachedItem? {
         guard let key = destination.key, let feed = app.follows.people.first(where: { $0.id == key })?.feed,
               let cached = await app.cache.get(feed) else { return nil }
-        if let id = destination.feedItemID { return cached.items.first { $0.id == id } }
+        if let id = destination.feedItemID, let item = cached.items.first(where: { $0.id == id }) { return item }
         return cached.items.first { $0.url == destination.url }
     }
 }

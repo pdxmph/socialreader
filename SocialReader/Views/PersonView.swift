@@ -64,7 +64,7 @@ struct PersonView: View {
     private func page(_ profile: PersonProfile, _ posts: [CachedItem]) -> some View {
         let following = Set(app.follows.people.map(\.id))
         let rendered = PageTemplate.person(profile, posts: posts, following: following)
-        let doc = PageTemplate.document(theme: app.themes.current, fontScale: app.themes.fontScale,
+        let doc = PageTemplate.document(theme: app.themes.current, fontScale: 1,
                                         body: rendered.html, title: profile.name)
         // Everyone you follow, plus the people this page lists, so tapping a name opens their page.
         var known = following
@@ -75,7 +75,7 @@ struct PersonView: View {
                               router: LinkRouter(known: known),
                               onRoute: { handle($0) }, onAction: { url in
             if let action = Model.action(for: url) { perform(action, profile: profile) }
-        })
+        }, zoom: app.themes.fontScale)
     }
 
     @ToolbarContentBuilder private var toolbar: some ToolbarContent {

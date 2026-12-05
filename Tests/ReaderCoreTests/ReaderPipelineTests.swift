@@ -278,7 +278,7 @@ struct ReaderPipelineTests {
         let ex = StubExtractor(result: ExtractedArticle(title: "E", byline: nil, html: "<p>e</p>"))
         let html = StubResponse(body: "<html><body>x</body></html>", contentType: "text/html")
         let reader = await failing([url.absoluteString: html], extractor: ex).read(url, feedItem: nil, person: nil)
-        #expect(reader.source == .reader && reader.sanitizeFailed)
+        #expect(reader.source == .safari && !reader.sanitizeFailed)
 
         let item = CachedItem(id: "1", title: "T", url: url, date: nil, summary: nil, contentHTML: "<p>feed</p>")
         let feed = await failing([:]).read(url, feedItem: item, person: nil)
@@ -288,5 +288,83 @@ struct ReaderPipelineTests {
     @Test func sanitizeFailureIsFalseOnSuccess() async {
         let (p, _) = pipeline([url.absoluteString: StubResponse(body: "# Hi", contentType: "text/markdown")])
         #expect(await p.read(url, feedItem: nil, person: nil).sanitizeFailed == false)
+    }
+
+    // MARK: duplicate title and date
+
+    func md(title: String?, date: String? = "2026-12-02T14:53:09Z", body: String) -> String {
+        var fm = "---\n"
+        if let title { fm += "title: \(title)\n" }
+        if let date { fm += "pubDate: \(date)\n" }
+        return fm + "---\n" + body
+    }
+
+    func page(_ text: String) async -> ReadingPage {
+        let (p, _) = pipeline([url.absoluteString: StubResponse(body: text, contentType: "text/markdown")])
+        return await p.read(url, feedItem: nil, person: nil)
+    }
+
+    @Test func matchingH1AndDateLineAreDropped() async {
+        let pg = await page(md(title: "The Creed", body: "# The Creed\n\n*December 2, 2026*\n\nFirst paragraph."))
+        #expect(!pg.bodyHTML.contains("<h1"))
+        #expect(!pg.bodyHTML.contains("December 2, 2026"))
+        #expect(pg.bodyHTML.contains("First paragraph."))
+    }
+
+    @Test func differentH1IsKept() async {
+        let pg = await page(md(title: "The Creed", body: "# Something else\n\n*December 2, 2026*\n\nText."))
+        #expect(pg.bodyHTML.contains("<h1"))
+        #expect(pg.bodyHTML.contains("December 2, 2026"))
+    }
+
+    @Test func nonDateParagraphAfterH1IsKept() async {
+        let pg = await page(md(title: "The Creed", body: "# The Creed\n\nIn all affection, rename that.\n"))
+        #expect(!pg.bodyHTML.contains("<h1"))
+        #expect(pg.bodyHTML.contains("In all affection"))
+    }
+
+    @Test func differentDayParagraphIsKept() async {
+        let pg = await page(md(title: "The Creed", body: "# The Creed\n\n*December 9, 2026*\n\nText."))
+        #expect(!pg.bodyHTML.contains("<h1"))
+        #expect(pg.bodyHTML.contains("December 9, 2026"))
+    }
+
+    @Test(arguments: ["December 2, 2026", "2 December 2026", "2026-12-02", "Dec 2, 2026"])
+    func dateFormatsAreRecognised(_ text: String) async {
+        let pg = await page(md(title: "T", body: "# T\n\n**\(text)**\n\nBody."))
+        #expect(!pg.bodyHTML.contains(text))
+        #expect(pg.bodyHTML.contains("Body."))
+    }
+
+    @Test func curlyAndStraightQuotesMatch() async {
+        let pg = await page(md(title: "The Vibecoder's Creed — \"Now\"...", body: "# The Vibecoder\u{2019}s  Creed \u{2013} \u{201C}Now\u{201D}\u{2026}\n\nText."))
+        #expect(!pg.bodyHTML.contains("<h1"))
+    }
+
+    @Test func noTitleDropsNothing() async {
+        let pg = await page(md(title: nil, body: "# Heading\n\n*December 2, 2026*\n\nText."))
+        #expect(pg.bodyHTML.contains("<h1"))
+        #expect(pg.bodyHTML.contains("December 2, 2026"))
+    }
+
+    @Test func h1NotFirstIsKept() async {
+        let pg = await page(md(title: "T", body: "Intro.\n\n# T\n\nText."))
+        #expect(pg.bodyHTML.contains("<h1"))
+    }
+
+    // MARK: sanitizer failure fall-through
+
+    @Test func readerSanitizeFailureFallsToFeedContent() async {
+        let ex = StubExtractor(result: ExtractedArticle(title: "E", byline: nil, html: "<p>e</p>"))
+        let item = CachedItem(id: "1", title: "T", url: url, date: nil, summary: nil, contentHTML: "<p>feed</p>")
+        let html = StubResponse(body: "<html><body>x</body></html>", contentType: "text/html")
+        // Simulated failure hits every sanitize call, so the feed content fails too: final fallback reports it.
+        let page = await failing([url.absoluteString: html], extractor: ex).read(url, feedItem: item, person: nil)
+        #expect(page.source == .feedContent)
+        #expect(page.sanitizeFailed)
+        // With no feed item the reader failure falls to Safari, not a failure page.
+        let noItem = await failing([url.absoluteString: html], extractor: ex).read(url, feedItem: nil, person: nil)
+        #expect(noItem.source == .safari)
+        #expect(!noItem.sanitizeFailed)
     }
 }

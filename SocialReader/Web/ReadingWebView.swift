@@ -49,6 +49,11 @@ struct ReadingWebView: UIViewRepresentable {
     let onRoute: (Route) -> Void
     let onAction: (URL) -> Void
     var onLoadFinished: (() -> Void)? = nil
+    /// Text size as a multiple (0.8 to 1.6), applied without reloading the page, so the scroll position stays.
+    var zoom: Double = 1
+
+    /// What identifies the loaded document. Zoom is not part of it.
+    var loadKey: String { "\(baseURL?.absoluteString ?? "")\u{0}\(html)" }
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
@@ -70,6 +75,9 @@ struct ReadingWebView: UIViewRepresentable {
         private var building = false
         private var loadedKey: String?
         private var expectingInitialLoad = false
+        private var loadedBase: URL?
+        private var appliedZoom: Double?
+        private var restoreOffset: CGPoint?
 
         func attach(to host: UIView, parent: ReadingWebView) {
             self.host = host
@@ -79,7 +87,10 @@ struct ReadingWebView: UIViewRepresentable {
 
         func update(parent: ReadingWebView) {
             self.parent = parent
-            if webView != nil { loadIfNeeded() }
+            if let webView {
+                applyZoom(webView)
+                loadIfNeeded()
+            }
         }
 
         /// The web view is created only after the rule list is installed, so nothing loads unprotected.
@@ -107,16 +118,31 @@ struct ReadingWebView: UIViewRepresentable {
 
         private func loadIfNeeded() {
             guard let parent, let webView else { return }
-            let key = "\(parent.baseURL?.absoluteString ?? "")\u{0}\(parent.html)"
+            let key = parent.loadKey
             guard key != loadedKey else { return }
+            // A restyle of the same page (a theme change) keeps the reader's place.
+            restoreOffset = (loadedKey != nil && loadedBase == parent.baseURL) ? webView.scrollView.contentOffset : nil
             loadedKey = key
+            loadedBase = parent.baseURL
             // The allow-list is fixed per web view: a new page gets a new handler.
             if let handler, !handler.matches(parent.allowedImages) {
                 rebuild()
                 return
             }
             expectingInitialLoad = true
+            appliedZoom = nil   // a new document starts at the stylesheet's size
             webView.loadHTMLString(parent.html, baseURL: parent.baseURL)
+        }
+
+        /// Text size is the root font size, set from the app (page JavaScript stays off; `evaluateJavaScript` is ours).
+        /// It reflows in place, so the page isn't reloaded and the scroll position stays. `pageZoom` was tried first:
+        /// it doesn't shrink the layout width, so text ran off the right edge.
+        private func applyZoom(_ wv: WKWebView) {
+            let z = min(max(parent?.zoom ?? 1, 0.8), 1.6)
+            guard z != appliedZoom else { return }
+            appliedZoom = z
+            let pct = String(format: "%.0f", z * 100)
+            wv.evaluateJavaScript("document.documentElement.style.setProperty('font-size','\(pct)%','important')", completionHandler: nil)
         }
 
         private func rebuild() {
@@ -129,6 +155,12 @@ struct ReadingWebView: UIViewRepresentable {
         }
 
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+            appliedZoom = nil
+            applyZoom(webView)
+            if let offset = restoreOffset {
+                restoreOffset = nil
+                webView.scrollView.setContentOffset(offset, animated: false)
+            }
             parent?.onLoadFinished?()
         }
 
