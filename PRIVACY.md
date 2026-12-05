@@ -6,7 +6,11 @@ SocialReader collects nothing about you.
   (`/.well-known/about.md`, `/.well-known/following.opml`, `/.well-known/contact.vcf`), their feeds, and the pages
   you open. It also loads the images a page names, from whatever hosts the page names them. If you add a theme
   by URL, it fetches that one CSS file. These requests go straight from your device to those servers, and each
-  names the app in its User-Agent, as `SocialReader/<version>`. Nothing else leaves the device.
+  names the app in its User-Agent, as `SocialReader/<version>`.
+- **Update checks on test builds.** Ad hoc test builds, installed from dist.puddingtime.net, ask that site
+  whether a newer build exists when the app comes to the foreground. They download one small file that names
+  the latest build and compare it on the device; nothing about you goes with the request. Copies from TestFlight
+  or the App Store never make it. Apart from this check and the requests above, nothing leaves the device.
 - **What it keeps.** Everything is stored on your device, in the app's own storage: your following list, each
   feed's cached posts, your themes and your settings. The app doesn't sync any of it or send it anywhere.
   Deleting the app deletes it. You can export your following list as `following.opml` through the share sheet;

@@ -1,4 +1,4 @@
-# The factory's manifest for this app: `factory` (~/code/factory) reads it for build and release.
+# The factory's manifest for this app: `factory` (../factory) reads it for build and release.
 slug: socialreader                  # dist folder and apps.json key
 name: "SocialReader"
 blurb: "Read the people of the independent web"

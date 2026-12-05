@@ -4,17 +4,17 @@
 
 **Goal:** Move `SocialSpecCore` out of SocialSpec Inspector into its own public repo, `pdxmph/socialspec-core`, and add what SocialReader needs: request headers, response headers, a User-Agent set by each app, and full feed content with stable ids.
 
-**Architecture:** A Swift package extracted from `~/code/socialspec-inspector` with its history (`git filter-repo`), then extended in place, with tests. Tagged `0.1.0` for SocialReader to depend on. The Inspector repo is not touched.
+**Architecture:** A Swift package extracted from `../socialspec-inspector` with its history (`git filter-repo`), then extended in place, with tests. Tagged `0.1.0` for SocialReader to depend on. The Inspector repo is not touched.
 
 **Tech Stack:** Swift 6.2 package, Swift Testing / XCTest as the existing tests use, iOS 26 / macOS 26.
 
-**Spec:** `/Volumes/owc/code/bonbon/docs/superpowers/specs/2026-12-04-socialreader-design.md` (section "Constraints", the shared-engine bullet).
+**Spec:** `docs/superpowers/specs/2026-12-04-socialreader-design.md` (section "Constraints", the shared-engine bullet).
 
 ## Global Constraints
 
-- Repo: `~/code/socialspec-core`, public at `https://github.com/pdxmph/socialspec-core`, MIT (carry Inspector's LICENSE).
+- Repo: `../socialspec-core`, public at `https://github.com/pdxmph/socialspec-core`, MIT (carry Inspector's LICENSE).
 - Platforms `.iOS(.v26), .macOS(.v26)`; swift-tools-version 6.2; product and module name stay `SocialSpecCore`.
-- Don't modify `~/code/socialspec-inspector`. Clone it; never push to it.
+- Don't modify `../socialspec-inspector`. Clone it; never push to it.
 - Keep every existing test passing; existing public API keeps working, except `FeedItem.id`, which changes from `UUID` to `String`.
 - Defaults stay: 10 s timeout, 2 MB cap.
 
@@ -31,10 +31,10 @@
 ### Task 1: Extract the repo with history and publish it
 
 **Files:**
-- Create: `~/code/socialspec-core/` (from filter-repo), `README.md`
+- Create: `../socialspec-core/` (from filter-repo), `README.md`
 - Keep: `Package.swift`, `Sources/SocialSpecCore/**`, `Tests/SocialSpecCoreTests/**`, `LICENSE`
 
-- [ ] **Step 1:** `git clone ~/code/socialspec-inspector ~/code/socialspec-core && cd ~/code/socialspec-core && git filter-repo --path Package.swift --path Sources/SocialSpecCore --path Tests/SocialSpecCoreTests --path LICENSE --force`
+- [ ] **Step 1:** `git clone ../socialspec-inspector ../socialspec-core && cd ../socialspec-core && git filter-repo --path Package.swift --path Sources/SocialSpecCore --path Tests/SocialSpecCoreTests --path LICENSE --force`
 - [ ] **Step 2:** Run `swift test`. Expected: all tests pass, 104 or more.
 - [ ] **Step 3:** Write `README.md` covering: what SocialSpec is (link socialspec.org), what the package does (probe a site for the three well-known files and a feed, parse them, capped fetching), the apps that use it (SocialSpec Inspector, SocialReader), and "extracted from pdxmph/socialspec-inspector at 2dec9f9".
 - [ ] **Step 4:** Commit, then `gh repo create pdxmph/socialspec-core --public --source . --push --description "Swift package for SocialSpec: probe and parse about.md, following.opml, contact.vcf and feeds"`.

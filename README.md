@@ -31,7 +31,8 @@ Everything it shows came from someone else's server, so the display is locked do
 - Fetches time out after 10 seconds and stop at 2 MB; every screen load has a 25-second deadline.
 - Links open only as http(s), mailto and tel.
 
-Nothing leaves the device except the fetches. See [PRIVACY.md](PRIVACY.md).
+Nothing leaves the device except those fetches and, on ad hoc test builds only (not TestFlight or the App Store),
+a check with dist.puddingtime.net for a newer build. See [PRIVACY.md](PRIVACY.md).
 
 ## Themes
 
@@ -51,6 +52,11 @@ swift test               # core tests
 ```
 
 Releasing is in [docs/release.md](docs/release.md). It needs iOS 26 and a recent Xcode.
+
+The app links the factory's `FactoryUpdates` package by relative path (`../factory/swift/FactoryUpdates` in
+`project.yml`), which offers newer ad hoc builds. To build without the factory checked out next to this repo,
+remove the `.adHocUpdates` modifier (and its `import FactoryUpdates`) from `SocialReader/SocialReaderApp.swift`,
+and the `FactoryUpdates` package and dependency from `project.yml`.
 
 ## License
 

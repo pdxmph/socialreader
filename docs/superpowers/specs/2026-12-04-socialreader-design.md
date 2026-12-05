@@ -1,8 +1,8 @@
 # SocialReader: a people-first, themeable reading app for iPhone — design
 
-Name **SocialReader** (Mike, 2026-12-04), slug `socialreader`, bundle id `com.mph.SocialReader`. Not "BonBon": that is Dave Winer's product, and this app must not look like his. Repo: `/Volumes/owc/code/bonbon` (folder name is Mike's; the app name is separate).
+Name **SocialReader** (Mike, 2026-12-04), slug `socialreader`, bundle id `com.mph.SocialReader`. Not "BonBon": that is Dave Winer's product, and this app must not look like his. The repo folder is `bonbon` (Mike's name for it; the app name is separate).
 
-Background: Ref №788 "BonBon and the Markdown web: what you could build on it"; corpus `products/socialspec/README.md`, the SocialSpec Explorer idea (`products/socialspec/ideas/socialspec-explorer-a-river-reader-seeded.md`) and the SocialSpec Inspector design (`products/socialspec/socialspec-inspector-design.md`, corpus:01M8DDMVS0CF0C7BX49ZV2ASAV).
+Background: SocialSpec (socialspec.org) and BonBon (Dave Winer).
 
 ## Intent and why
 
@@ -42,7 +42,7 @@ Mike's words: "helping socialspec spread, mostly, with a simple, clean, themeabl
 
 ## Constraints
 
-- Built and shipped with the factory (`~/code/factory`): `factory new`, `project.yml`, `factory.yml`, `factory testflight`. No release scripts in the repo. iOS 26 minimum. Bundle prefix `com.mph`, published under Mike's name, privacy page and install page on dist.puddingtime.net, as Inspector does.
+- Built and shipped with the factory (`../factory`, a sibling checkout): `factory new`, `project.yml`, `factory.yml`, `factory testflight`. No release scripts in the repo. iOS 26 minimum. Bundle prefix `com.mph`, published under Mike's name, privacy page and install page on dist.puddingtime.net, as Inspector does.
 - **The engine is shared, in its own repo** (Mike, 2026-12-04). `SocialSpecCore` moves out of Inspector into a new public repo, `pdxmph/socialspec-core` (MIT, with its history and tests), tagged with versions. SocialReader depends on it by version. Inspector keeps its in-repo copy until it's moved over separately; this project doesn't change the Inspector repo. Extensions SocialReader needs, added in the core with tests: request headers on a fetch (`Accept`, `If-None-Match`, `If-Modified-Since`), response headers and 304s on the result, a User-Agent set by each app instead of Inspector's, and feed items with full HTML content and a stable id (guid, else link). What the core already gives: `URLSessionFetcher` (timeouts, byte caps), `Prober.probe` (well-known files plus feed discovery with HTML sniffing), `ParsedSite` / `AboutDocument` / `OPMLDocument` / `ContactCard`, `FeedParser`, `FrontMatter`, `Deadline`.
 - iOS has no cross-site fetch limits for native code, so there is no server.
 - Every fetch is capped (Inspector's limits are the default: 10 s, 2 MB per file, 15 feed items) and every load has a hard deadline.
@@ -156,4 +156,4 @@ On-device only: the following list, per-person "last visited", per-feed cache wi
 
 - How many SocialSpec sites serve `text/markdown` on request today. The reader pipeline doesn't depend on it.
 - BonBon's bundled theme licenses (so we write our own).
-- Whether socialspec.org publishes a list of SocialSpec sites usable as starting points. Ref №720 mentions sodir, a directory; I didn't check whether it has a machine-readable list.
+- Whether socialspec.org publishes a list of SocialSpec sites usable as starting points. There is a directory, sodir; I didn't check whether it has a machine-readable list.

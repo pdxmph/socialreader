@@ -8,7 +8,7 @@
 
 **Tech Stack:** Swift 6.2, SwiftUI, WebKit, iOS 26. Packages: `socialspec-core` from 0.1.0, `swift-markdown` (swiftlang) from 0.5.0, `SwiftSoup` from 2.7.0. Mozilla Readability.js 0.6.0 (Apache-2.0) bundled. Factory for build and release.
 
-**Spec:** `/Volumes/owc/code/bonbon/docs/superpowers/specs/2026-12-04-socialreader-design.md`
+**Spec:** `docs/superpowers/specs/2026-12-04-socialreader-design.md`
 
 ## Global Constraints
 
@@ -39,7 +39,7 @@
 - Create (factory): `factory.yml`, `project.yml`, `CLAUDE.md`, `docs/release.md`, `SocialReader/**`
 - Create: `Package.swift` (library `ReaderCore`; executable `make-starters`), `Sources/ReaderCore/ReaderCore.swift`, `Tests/ReaderCoreTests/SmokeTests.swift`, `LICENSE` (MIT), `.claude/TASKS.md` gitignored
 
-- [ ] **Step 1:** `factory new socialreader --name "SocialReader" --platforms ios --blurb "Read the people of the independent web" --dir /Volumes/owc/code/bonbon`. Expected: files written, the `.xcodeproj` generated.
+- [ ] **Step 1:** `factory new socialreader --name "SocialReader" --platforms ios --blurb "Read the people of the independent web" --dir .`. Expected: files written, the `.xcodeproj` generated.
 - [ ] **Step 2:** Write `Package.swift` with deps `.package(url: "https://github.com/pdxmph/socialspec-core", from: "0.1.0")`, `.package(url: "https://github.com/swiftlang/swift-markdown", from: "0.5.0")`, `.package(url: "https://github.com/scinfu/SwiftSoup", from: "2.7.0")`; add `ReaderCore` to `project.yml` as a local package and a dependency of the app target, as Inspector's `project.yml` does.
 - [ ] **Step 3:** Smoke test `readerCoreLinksCore`: `ReaderCore.userAgent(version: "1.2")` returns `"SocialReader/1.2 (+https://socialspec.org)"`, and `ReaderCore.makeFetcher()` returns a `URLSessionFetcher`.
 - [ ] **Step 4:** `swift test` passes; `factory build ios` succeeds.
@@ -209,10 +209,10 @@
 
 ### Task 16: Privacy, README, icon, first release
 
-**Files:** `PRIVACY.md`, `README.md`, `SocialReader/PrivacyInfo.xcprivacy`, icon mockups at `~/code/mockups/socialreader-icon.html`
+**Files:** `PRIVACY.md`, `README.md`, `SocialReader/PrivacyInfo.xcprivacy`, icon mockups (`socialreader-icon.html` in the mockups folder)
 
 - [ ] **Step 1:** `PRIVACY.md` (requests go only to sites you read and to image hosts they name; everything is stored on the device; no analytics) and `PrivacyInfo.xcprivacy` (no tracking, no collected data; `NSPrivacyAccessedAPICategoryFileTimestamp` if used).
 - [ ] **Step 2:** Three icon variants built on the SocialSpec mark, at the mockups URL, for Mike to pick from.
 - [ ] **Step 3:** `factory doctor` is clean; `factory release ios` (ad hoc). Expected: an install page at `https://dist.puddingtime.net/socialreader/ios/install.html`.
 - [ ] **Step 4:** Create a public GitHub repo, `gh repo create pdxmph/socialreader --public --source . --push`, after checking that no secrets or account ids are committed.
-- [ ] **Step 5:** Update the corpus: `products/socialspec/README.md` (SocialReader exists, links), a new idea file `products/socialspec/ideas/socialreader-…md` in state `active`, and a pointer on Ref №788 via `journal_note`.
+- [ ] **Step 5:** Update the author's project notes, kept outside this repo, to say SocialReader exists and where.
