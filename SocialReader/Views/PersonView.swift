@@ -34,6 +34,8 @@ struct PersonView: View {
             .sheet(item: $contact) { ContactSheet(contact: $0.contact).ignoresSafeArea() }
             .task(id: key) {
                 app.follows.markVisited(key, at: .now)
+                // Popping back to this page re-runs the task; keep what is on screen (and its scroll position).
+                guard !model.isLoaded else { return }
                 await model.load(key: key, app: app)
             }
     }
@@ -81,13 +83,13 @@ struct PersonView: View {
             if profile.contact != nil {
                 ToolbarItem(placement: .primaryAction) {
                     Button("Add to Contacts", systemImage: "person.crop.circle.badge.plus") {
-                        Task { contact = await model.contactCard(for: profile).map(ContactItem.init) }
+                        if let card = profile.contact { contact = ContactItem(contact: Model.contact(from: card)) }
                     }
                 }
             }
             ToolbarItem(placement: .primaryAction) {
-                if app.follows.people.contains(where: { $0.id == key }) {
-                    Button("Unfollow", systemImage: "person.fill.checkmark") { app.follows.unfollow(key) }
+                if app.follows.people.contains(where: { $0.id == profile.key }) {
+                    Button("Unfollow", systemImage: "person.fill.checkmark") { app.follows.unfollow(profile.key) }
                 } else {
                     Button("Follow", systemImage: "person.badge.plus") { model.follow(profile.key, profile: profile, app: app) }
                 }
@@ -129,10 +131,16 @@ extension PersonView {
         private(set) var state: State = .loading
 
         /// Probes the person and reads their cached posts; fetches the feed once if nothing is cached.
+        var isLoaded: Bool { if case .loaded = state { return true } else { return false } }
+
+        /// Shows the spinner only when nothing is loaded yet; a later load replaces the page in place.
         func load(key: PersonKey, app: AppModel) async {
-            state = .loading
+            if !isLoaded { state = .loading }
             let known = app.follows.people.first { $0.id == key }
-            let site = known?.site ?? URL(string: "https://" + key.raw)!
+            guard let site = known?.site ?? URL(string: "https://" + key.raw) else {
+                state = .unreachable(host: key.raw)
+                return
+            }
             let host = site.host(percentEncoded: false) ?? key.raw
             let loader = app.loader, cache = app.cache, refresher = app.refresher
             let knownFeed = known?.feed
@@ -151,7 +159,7 @@ extension PersonView {
             }
             guard !Task.isCancelled else { return }
             guard let (profile, items) = result, !profile.unreachable else {
-                state = .unreachable(host: host)
+                if !isLoaded { state = .unreachable(host: host) }
                 return
             }
             state = .loaded(profile, items)
@@ -164,6 +172,8 @@ extension PersonView {
                                           files: profile.files, probedAt: Date(), summary: profile.summary))
                 return
             }
+            // A key that is neither this person nor in their following list came from a forged or stale link;
+            // we have no name or site for it, so it is ignored rather than followed blind.
             for g in profile.following?.groups ?? [] {
                 for e in g.entries {
                     guard let site = e.site, PersonKey(site: site) == target else { continue }
@@ -174,12 +184,38 @@ extension PersonView {
             }
         }
 
-        /// contact.vcf, fetched again (the profile keeps only the parsed rows), as a contact.
-        func contactCard(for profile: PersonProfile) async -> CNContact? {
-            guard let origin = profile.key.probeOrigin else { return nil }
-            let r = await ReaderCore.makeFetcher().get(origin.appending(path: ".well-known/contact.vcf"))
-            guard r.status == 200, let body = r.body else { return nil }
-            return (try? CNContactVCardSerialization.contacts(with: body))?.first
+        /// The contact the user saw on the page, built from the parsed card (no second request, no vCard parser).
+        /// Rows map by label to name, organization, title, emails, phones, websites and addresses; everything
+        /// else (profiles, notes, unknown labels) goes into the note as "Label: value" lines.
+        nonisolated static func contact(from card: ContactCard) -> CNMutableContact {
+            let c = CNMutableContact()
+            var notes: [String] = []
+            for row in card.rows {
+                let v = row.value.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !v.isEmpty else { continue }
+                switch row.label {
+                case "Name":
+                    if let i = v.lastIndex(of: " ") {
+                        c.givenName = String(v[..<i]); c.familyName = String(v[v.index(after: i)...])
+                    } else { c.givenName = v }
+                case "Organization": c.organizationName = v
+                case "Title": c.jobTitle = v
+                case let l where l.hasPrefix("Email"):
+                    c.emailAddresses.append(CNLabeledValue(label: CNLabelOther, value: v as NSString))
+                case "Phone":
+                    c.phoneNumbers.append(CNLabeledValue(label: CNLabelOther, value: CNPhoneNumber(stringValue: v)))
+                case "Website":
+                    c.urlAddresses.append(CNLabeledValue(label: CNLabelOther, value: (row.link?.absoluteString ?? v) as NSString))
+                case "Address":
+                    let a = CNMutablePostalAddress(); a.street = v
+                    c.postalAddresses.append(CNLabeledValue(label: CNLabelOther, value: a))
+                case "Note": notes.append(v)
+                default: notes.append("\(row.label): \(v)")
+                }
+            }
+            if c.givenName.isEmpty, c.familyName.isEmpty, let n = card.name { c.givenName = n }
+            c.note = notes.joined(separator: "\n")
+            return c
         }
 
         /// Parses `socialreader-action:<name>?k=v`; nil for anything malformed or unknown.
@@ -209,14 +245,7 @@ extension PersonView {
     }
 }
 
-private struct SafariItem: Identifiable { let url: URL; var id: URL { url } }
 private struct ContactItem: Identifiable { let contact: CNContact; var id: String { contact.identifier } }
-
-private struct SafariView: UIViewControllerRepresentable {
-    let url: URL
-    func makeUIViewController(context: Context) -> SFSafariViewController { SFSafariViewController(url: url) }
-    func updateUIViewController(_ vc: SFSafariViewController, context: Context) {}
-}
 
 /// "Add to Contacts": the system's unknown-contact card, which needs no Contacts permission.
 private struct ContactSheet: UIViewControllerRepresentable {
