@@ -74,6 +74,7 @@ struct RefresherTests {
         let out = await Refresher(fetcher: down, cache: cache, now: { clock.now }).refresh([Self.feedURL], force: false)
         #expect(out[Self.feedURL]?.items.count == 1)
         #expect(out[Self.feedURL]?.lastError == "Couldn't reach dave.example")
+        #expect(out[Self.feedURL]?.fetchedAt == Self.t0)
         #expect(await cache.get(Self.feedURL)?.lastError == "Couldn't reach dave.example")
 
         let notFound = StubFetcher([:])
@@ -87,6 +88,16 @@ struct RefresherTests {
 
         let o4 = await Refresher(fetcher: good, cache: cache, now: { clock.now }).refresh([Self.feedURL], force: true)
         #expect(o4[Self.feedURL]?.lastError == nil)
+    }
+
+    @Test func failedFirstFetchIsRetriedNextTime() async {
+        let down = StubFetcher([:], networkFailure: true)
+        let clock = Clock(Self.t0)
+        let r = Refresher(fetcher: down, cache: FeedCache(directory: Self.tempDir()), now: { clock.now })
+        let first = await r.refresh([Self.feedURL], force: false)
+        #expect(first[Self.feedURL]?.lastError == "Couldn't reach dave.example")
+        _ = await r.refresh([Self.feedURL], force: false)
+        #expect(down.requested.count == 2)
     }
 
     @Test func concurrencyCappedAtSix() async {

@@ -54,7 +54,7 @@ public struct Refresher: Sendable {
         if let lm = cached?.lastModified { headers["If-Modified-Since"] = lm }
         let r = await fetcher.get(url, headers: headers)
         let host = url.host(percentEncoded: false) ?? url.absoluteString
-        var base = cached ?? CachedFeed(url: url, etag: nil, lastModified: nil, fetchedAt: now(), items: [], lastError: nil)
+        var base = cached ?? CachedFeed(url: url, etag: nil, lastModified: nil, fetchedAt: .distantPast, items: [], lastError: nil)
 
         func fail(_ message: String) async -> CachedFeed {
             base.lastError = message
