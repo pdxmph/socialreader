@@ -92,7 +92,7 @@ public struct Sanitizer: Sendable {
         for el in try doc.select("\(tag)[\(attr)]") {
             let raw = try el.attr(attr).trimmingCharacters(in: .whitespacesAndNewlines)
             if let abs = URL(string: raw, relativeTo: base)?.absoluteURL,
-               !((abs.scheme == "http" || abs.scheme == "https") && (abs.host ?? "").isEmpty) {
+               !(["http", "https"].contains(abs.scheme?.lowercased() ?? "") && (abs.host ?? "").isEmpty) {
                 try el.attr(attr, abs.absoluteString)
             } else {
                 try el.removeAttr(attr)

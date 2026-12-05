@@ -93,8 +93,9 @@ import Foundation
     }
 
     @Test func emptyHostHttpURLsDropped() {
-        let r = s.clean(html: "<a href=\"https:javascript:alert(1)\">x</a><a href=\"https:/\\evil.example\">y</a><img src=\"https:///x.png\">", base: base)
-        #expect(!r.html.contains("javascript"))
+        let r = s.clean(html: "<a href=\"https:javascript:alert(1)\">x</a><a href=\"https:/\\evil.example\">y</a><img src=\"https:///x.png\"><a href=\"HTTPS:javascript:alert(1)\">z</a><a href=\"HtTp:/\\evil.example\">w</a><img SRC=\"HTTPS:///x.png\">", base: base)
+        #expect(!r.html.contains("href="))
+        #expect(!r.html.lowercased().contains("javascript"))
         #expect(!r.html.contains("evil.example"))
         #expect(r.images.isEmpty)
     }
