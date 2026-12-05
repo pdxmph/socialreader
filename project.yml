@@ -7,6 +7,9 @@ options:
 packages:
   ReaderCore:
     path: .
+  SocialSpecCore:
+    url: https://github.com/pdxmph/socialspec-core
+    from: 0.1.0
   FactoryUpdates:                      # in-app updates for ad hoc builds (factory: swift/FactoryUpdates)
     path: ../factory/swift/FactoryUpdates
 settings:
@@ -29,6 +32,7 @@ targets:
     dependencies:
       - package: ReaderCore
         product: ReaderCore
+      - package: SocialSpecCore
       - package: FactoryUpdates
     info:
       path: SocialReader/Info.plist
@@ -52,11 +56,31 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.mph.SocialReader
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+  SocialReaderTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: SocialReaderTests
+    dependencies:
+      - target: SocialReader
+      - package: ReaderCore
+        product: ReaderCore
+      - package: SocialSpecCore
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.mph.SocialReaderTests
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_HOST: $(BUILT_PRODUCTS_DIR)/SocialReader.app/SocialReader
+        BUNDLE_LOADER: $(TEST_HOST)
 schemes:
   SocialReader:
     build:
       targets:
         SocialReader: all
+    test:
+      config: Debug
+      targets:
+        - SocialReaderTests
     run:
       config: Debug
     archive:
