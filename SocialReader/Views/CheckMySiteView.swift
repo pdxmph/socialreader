@@ -10,9 +10,11 @@ struct CheckMySiteView: View {
     @State private var working = false
     @State private var problem: String?
 
-    struct Checked: Equatable {
+    struct Checked {
+        let token = UUID()
         let key: PersonKey
-        var markdown: MarkdownCheck.Outcome?
+        let profile: PersonProfile
+        var line: String?
     }
 
     var body: some View {
@@ -35,7 +37,7 @@ struct CheckMySiteView: View {
                 } else if working {
                     HStack(spacing: 8) { ProgressView(); Text("Looking at your site…").font(.footnote) }
                 } else if let checked {
-                    Text(checked.markdown?.message ?? "Checking your posts…").font(.footnote.weight(.medium))
+                    Text(checked.line ?? "Checking your posts…").font(.footnote.weight(.medium))
                         .accessibilityIdentifier("markdown-line")
                 } else {
                     Text("Type your site's address to see your page the way other people will.")
@@ -45,7 +47,7 @@ struct CheckMySiteView: View {
             .padding()
             Divider()
             if let checked {
-                PersonView(key: checked.key).id(checked.key)
+                PersonView(key: checked.key, initialProfile: checked.profile).id(checked.token)
             } else {
                 Spacer()
             }
@@ -66,14 +68,30 @@ struct CheckMySiteView: View {
         working = true
         checked = nil
         defer { working = false }
-        // Show the page straight away; the Markdown line fills in once the feed has been looked at.
-        checked = Checked(key: key, markdown: nil)
         let loader = app.loader, fetcher = app.fetcher
-        let outcome = await Deadline.run(.seconds(25)) { () -> MarkdownCheck.Outcome in
-            let profile = await loader.load(key, site: site, knownFeed: nil)
-            guard let feed = profile.feed else { return .noPosts }
-            return await MarkdownCheck.run(feed: feed, fetcher: fetcher)
+        let host = site.host(percentEncoded: false) ?? key.raw
+        guard let profile = await Deadline.run(Self.deadline, { await loader.load(key, site: site, knownFeed: nil) }) else {
+            problem = Self.tooSlow
+            return
         }
-        checked?.markdown = outcome ?? .noPosts
+        guard !profile.unreachable else {
+            problem = "Couldn't reach \(host). Check the address and your connection."
+            return
+        }
+        // A fresh token every time, so a re-check loads a fresh page.
+        let page = Checked(key: key, profile: profile, line: nil)
+        checked = page
+        let token = page.token
+        let outcome: String
+        if let feed = profile.feed {
+            let r = await Deadline.run(Self.deadline) { await MarkdownCheck.run(feed: feed, fetcher: fetcher) }
+            outcome = r?.message ?? Self.tooSlow
+        } else {
+            outcome = MarkdownCheck.Outcome.noPosts.message
+        }
+        if checked?.token == token { checked?.line = outcome }
     }
+
+    static let deadline: Duration = .seconds(25)
+    static let tooSlow = "That took too long. Try again."
 }

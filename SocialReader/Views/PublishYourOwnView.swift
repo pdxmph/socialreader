@@ -12,7 +12,7 @@ struct PublishYourOwnView: View {
 
     private let files = [
         SpecFile(name: "about.md", tagline: "Who you are",
-                 detail: "Plain Markdown. You can start it with front matter that has a title and a summary. SocialReader shows it at the top of your page, and uses the title as your name in people's lists."),
+                 detail: "Plain Markdown. You can start it with front matter that has a title and a summary. SocialReader shows it at the top of your page. Your name comes from its title, or from your contact card if there's no title."),
         SpecFile(name: "following.opml", tagline: "The sites you read",
                  detail: "Export yours from Settings. SocialReader shows it on your page, and every site in it opens as its own page."),
         SpecFile(name: "contact.vcf", tagline: "How to reach you",

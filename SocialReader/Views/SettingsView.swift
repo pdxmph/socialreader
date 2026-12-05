@@ -7,7 +7,8 @@ struct SettingsView: View {
 
     @Environment(AppModel.self) private var app
     @State private var showTheme = false
-    @State private var exportURL: URL?
+    @State private var exportItem: ExportItem?
+    @State private var exportError: String?
     @State private var importText = ""
     @State private var importResult: String?
     @State private var importing = false
@@ -35,11 +36,10 @@ struct SettingsView: View {
 
                 Section {
                     LabeledContent("You follow", value: Self.peopleCount(app.follows.people.count))
-                    if let exportURL {
-                        ShareLink(item: exportURL, preview: SharePreview(FollowSpecExport.filename)) {
-                            Label("Export", systemImage: "square.and.arrow.up")
-                        }
+                    Button { prepareExport() } label: {
+                        Label("Export", systemImage: "square.and.arrow.up")
                     }
+                    if let exportError { Text(exportError).font(.footnote).foregroundStyle(.red) }
                 } header: {
                     Text("Your following list")
                 } footer: {
@@ -77,15 +77,31 @@ struct SettingsView: View {
             }
             .navigationTitle("Settings")
             .sheet(isPresented: $showTheme) { ThemeSheet().presentationDetents([.medium, .large]) }
-            .task(id: app.follows.people.map(\.id)) { writeExport() }
+            .sheet(item: $exportItem, onDismiss: { removeExport() }) { item in
+                ActivityView(items: [item.url]).presentationDetents([.medium, .large])
+            }
         }
     }
 
     static func peopleCount(_ n: Int) -> String { n == 1 ? "1 person" : "\(n) people" }
 
-    private func writeExport() {
-        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("export", isDirectory: true)
-        exportURL = try? FollowSpecExport.writeFile(app.follows.people, title: "Following", in: dir)
+    private static var exportDirectory: URL {
+        FileManager.default.temporaryDirectory.appendingPathComponent("export", isDirectory: true)
+    }
+
+    /// Writes following.opml now, then opens the share sheet. The file is removed when the sheet closes.
+    private func prepareExport() {
+        do {
+            let url = try FollowSpecExport.writeFile(app.follows.people, title: "Following", in: Self.exportDirectory)
+            exportError = nil
+            exportItem = ExportItem(url: url)
+        } catch {
+            exportError = "Couldn't prepare the file: \(error.localizedDescription)"
+        }
+    }
+
+    private func removeExport() {
+        try? FileManager.default.removeItem(at: Self.exportDirectory)
     }
 
     private func runImport() async {
@@ -96,4 +112,18 @@ struct SettingsView: View {
         importResult = await app.importFollowing(fromText: importText)
         if importResult?.hasPrefix("Added") == true { importText = "" }
     }
+}
+
+struct ExportItem: Identifiable {
+    let url: URL
+    var id: URL { url }
+}
+
+/// The system share sheet for one file.
+struct ActivityView: UIViewControllerRepresentable {
+    let items: [Any]
+    func makeUIViewController(context: Context) -> UIActivityViewController {
+        UIActivityViewController(activityItems: items, applicationActivities: nil)
+    }
+    func updateUIViewController(_ vc: UIActivityViewController, context: Context) {}
 }

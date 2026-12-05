@@ -180,4 +180,19 @@ struct PersonNewPostTests {
         #expect(p(newest: 100, visited: 200).hasUnseenPost == false)
         #expect(p(newest: 300, visited: 200).hasUnseenPost == true)
     }
+
+    @Test @MainActor func importIsCapped() {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("cap-\(UUID().uuidString)")
+        let store = FollowStore(directory: dir)
+        var text = "<?xml version=\"1.0\"?><opml version=\"2.0\"><head><title>x</title></head><body>"
+        for i in 0..<2000 { text += "<outline type=\"rss\" text=\"S\(i)\" xmlUrl=\"https://s\(i).example/feed\" htmlUrl=\"https://s\(i).example\"/>" }
+        text += "</body></opml>"
+        let r = store.importOPML(text)
+        #expect(r.added == 500)
+        #expect(r.skippedOverLimit == 1500)
+        #expect(r.skipped == 1500)
+        #expect(store.people.count == 500)
+        let small = store.importOPML(text, limit: 10)
+        #expect(small.added == 0 && small.skippedDuplicates == 10 && small.skippedOverLimit == 1990)
+    }
 }

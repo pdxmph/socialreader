@@ -6,11 +6,22 @@ public struct ImportResult: Sendable, Equatable {
     public let added: Int
     public let skippedDuplicates: Int
     public let skippedInvalid: Int
+    /// Entries past the import limit; not looked at.
+    public let skippedOverLimit: Int
+    /// Everything that wasn't added.
+    public var skipped: Int { skippedDuplicates + skippedInvalid + skippedOverLimit }
+
+    public init(added: Int, skippedDuplicates: Int, skippedInvalid: Int, skippedOverLimit: Int = 0) {
+        self.added = added; self.skippedDuplicates = skippedDuplicates
+        self.skippedInvalid = skippedInvalid; self.skippedOverLimit = skippedOverLimit
+    }
 }
 
 /// The device-local following list, persisted as `follows.json` under `directory`.
 @MainActor @Observable
 public final class FollowStore {
+    /// The most entries one import looks at.
+    public static let importLimit = 500
     public private(set) var people: [Person] = []
     /// A plain message when the last save failed; nil after a successful save.
     public private(set) var lastSaveError: String?
@@ -57,18 +68,21 @@ public final class FollowStore {
     }
 
     /// Merge an OPML list into the store. Key: `htmlUrl`, else the feed's origin; dedupe by key, then feed URL.
-    public func importOPML(_ text: String) -> ImportResult {
+    /// At most `limit` entries are looked at; the rest count as skipped.
+    public func importOPML(_ text: String, limit: Int = FollowStore.importLimit) -> ImportResult {
         guard let doc = OPML.parse(text) else { return ImportResult(added: 0, skippedDuplicates: 0, skippedInvalid: 0) }
-        return importOPML(doc)
+        return importOPML(doc, limit: limit)
     }
 
     /// Same merge for a list that is already parsed.
-    public func importOPML(_ doc: OPMLDocument) -> ImportResult {
+    public func importOPML(_ doc: OPMLDocument, limit: Int = FollowStore.importLimit) -> ImportResult {
         var keys = Set(people.map(\.id))
         var feeds = Set(people.compactMap { $0.feed?.absoluteString })
         var added = 0, dupes = 0, invalid = 0
         let now = Date()
-        for entry in doc.groups.flatMap(\.entries) {
+        let entries = doc.groups.flatMap(\.entries)
+        let over = max(0, entries.count - limit)
+        for entry in entries.prefix(limit) {
             guard let site = entry.site, let key = PersonKey(site: site) else { invalid += 1; continue }
             if keys.contains(key) || (entry.feed.map { feeds.contains($0.absoluteString) } ?? false) { dupes += 1; continue }
             keys.insert(key)
@@ -77,7 +91,7 @@ public final class FollowStore {
             added += 1
         }
         if added > 0 { commit() }
-        return ImportResult(added: added, skippedDuplicates: dupes, skippedInvalid: invalid)
+        return ImportResult(added: added, skippedDuplicates: dupes, skippedInvalid: invalid, skippedOverLimit: over)
     }
 
     /// Runs `body` and saves once at the end, if anything changed inside it.

@@ -15,6 +15,8 @@ enum PersonAction: Equatable {
 
 struct PersonView: View {
     let key: PersonKey
+    /// A profile already loaded by the caller (Check my site); used instead of probing again.
+    var initialProfile: PersonProfile? = nil
     @Environment(AppModel.self) private var app
     @Environment(\.openURL) private var openURL
     @State private var model = Model()
@@ -38,7 +40,7 @@ struct PersonView: View {
                 app.follows.markVisited(key, at: .now)
                 // Popping back to this page re-runs the task; keep what is on screen (and its scroll position).
                 guard !model.isLoaded else { return }
-                await model.load(key: key, app: app)
+                await model.load(key: key, app: app, profile: initialProfile)
             }
     }
 
@@ -139,7 +141,7 @@ extension PersonView {
         var isLoaded: Bool { if case .loaded = state { return true } else { return false } }
 
         /// Shows the spinner only when nothing is loaded yet; a later load replaces the page in place.
-        func load(key: PersonKey, app: AppModel) async {
+        func load(key: PersonKey, app: AppModel, profile given: PersonProfile? = nil) async {
             if !isLoaded { state = .loading }
             let known = app.follows.people.first { $0.id == key }
             guard let site = known?.site ?? URL(string: "https://" + key.raw) else {
@@ -150,7 +152,8 @@ extension PersonView {
             let loader = app.loader, cache = app.cache, refresher = app.refresher
             let knownFeed = known?.feed
             let result = await Deadline.run(Self.deadline) { () -> (PersonProfile, [CachedItem]) in
-                let profile = await loader.load(key, site: site, knownFeed: knownFeed)
+                let profile: PersonProfile
+                if let given { profile = given } else { profile = await loader.load(key, site: site, knownFeed: knownFeed) }
                 guard !profile.unreachable else { return (profile, []) }
                 var items: [CachedItem] = []
                 if let feed = profile.feed {
