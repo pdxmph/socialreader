@@ -61,13 +61,31 @@ public struct PersonLoader: Sendable {
             summary = nonEmpty(fm.meta["summary"]) ?? nonEmpty(fm.meta["description"])
         }
         if name == nil { name = nonEmpty(parsed?.contact?.name) }
-        if name == nil, let feed {
+        if name == nil, let feed, probe?.unreachable != true {
             name = await feedTitle(feed, fetcher: fetcher, deadline: deadline)
         }
-        return PersonProfile(key: key, name: name ?? hostName(key, site), summary: summary, site: site, files: files,
+        return PersonProfile(key: key, name: clean(name) ?? hostName(key, site), summary: summary, site: site, files: files,
                              about: parsed?.about, aboutBase: probe?.aboutURL ?? probe?.origin,
                              following: parsed?.following, contact: parsed?.contact, feed: feed,
                              unreachable: probe?.unreachable ?? false)
+    }
+
+    /// Whitespace and control characters become single spaces; at most 120 characters.
+    private static func clean(_ s: String?) -> String? {
+        guard let s else { return nil }
+        var out = ""
+        var pendingSpace = false
+        for ch in s {
+            if ch.isWhitespace || ch.unicodeScalars.contains(where: { $0.properties.generalCategory == .control }) {
+                pendingSpace = true
+            } else {
+                if pendingSpace, !out.isEmpty { out.append(" ") }
+                pendingSpace = false
+                out.append(ch)
+            }
+        }
+        if out.isEmpty { return nil }
+        return out.count > 120 ? String(out.prefix(119)) + "…" : out
     }
 
     private static func nonEmpty(_ s: String?) -> String? {
@@ -76,8 +94,8 @@ public struct PersonLoader: Sendable {
     }
 
     private static func firstHeading(_ body: String) -> String? {
-        for line in body.components(separatedBy: "\n") {
-            if let m = line.wholeMatch(of: /#[ \t]+(.+?)[ \t]*#*[ \t]*/), let t = nonEmpty(String(m.1)) { return t }
+        for line in body.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline) {
+            if let m = line.wholeMatch(of: /#[ \t]+(.+?)(?:[ \t]+#+)?[ \t]*/), let t = nonEmpty(String(m.1)) { return t }
         }
         return nil
     }

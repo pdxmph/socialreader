@@ -70,4 +70,103 @@ struct PersonLoaderTests {
         #expect(p.name == "dave.example")
         #expect(ContinuousClock.now - start < .seconds(5))
     }
+
+    static let aboutURL = "https://dave.example/.well-known/about.md"
+    static let vcfURL = "https://dave.example/.well-known/contact.vcf"
+    static let opmlURL = "https://dave.example/.well-known/following.opml"
+    static let feedURL = "https://dave.example/feed.xml"
+    static let card = "BEGIN:VCARD\nVERSION:3.0\nFN:Dave Contact\nEND:VCARD"
+
+    func load(_ routes: [String: StubResponse], knownFeed: URL? = nil, network: Bool = false) async -> (PersonProfile, StubFetcher) {
+        let stub = StubFetcher(routes, networkFailure: network)
+        return (await PersonLoader(fetcher: stub).load(Self.key, site: Self.site, knownFeed: knownFeed), stub)
+    }
+
+    @Test func headingBeatsContact() async {
+        let (p, _) = await load([Self.aboutURL: StubResponse(body: "# Heading Dave"), Self.vcfURL: StubResponse(body: Self.card)])
+        #expect(p.name == "Heading Dave")
+    }
+
+    @Test func contactBeatsFeedAndFeedIsNotFetched() async {
+        let known = URL(string: "https://dave.example/known.xml")!
+        let (p, stub) = await load([Self.vcfURL: StubResponse(body: Self.card),
+                                    Self.feedURL: StubResponse(body: Self.rss),
+                                    known.absoluteString: StubResponse(body: Self.rss)], knownFeed: known)
+        #expect(p.name == "Dave Contact")
+        #expect(!stub.requested.contains(known))
+    }
+
+    @Test func frontMatterNameWithoutTitle() async {
+        let (p, _) = await load([Self.aboutURL: StubResponse(body: "---\nname: Just Name\n---\n# Heading")])
+        #expect(p.name == "Just Name")
+    }
+
+    @Test func summaryBeatsDescription() async {
+        let (p, _) = await load([Self.aboutURL: StubResponse(body: "---\nsummary: S\ndescription: D\n---\nHi")])
+        #expect(p.summary == "S")
+    }
+
+    @Test func followingFile() async {
+        let opml = "<?xml version=\"1.0\"?><opml version=\"2.0\"><head><title>f</title></head><body><outline type=\"rss\" text=\"A\" xmlUrl=\"https://a.example/feed\" htmlUrl=\"https://a.example/\"/></body></opml>"
+        let (p, _) = await load([Self.opmlURL: StubResponse(body: opml)])
+        #expect(p.files == [.following])
+        #expect(p.following?.count == 1)
+    }
+
+    @Test func aboutBase() async {
+        let (a, _) = await load([Self.aboutURL: StubResponse(body: "# X", finalURL: "https://dave.example/elsewhere/about.md")])
+        #expect(a.aboutBase?.absoluteString == "https://dave.example/elsewhere/about.md")
+        let (b, _) = await load([:])
+        #expect(b.aboutBase?.absoluteString == "https://dave.example" || b.aboutBase?.absoluteString == "https://dave.example/")
+        let (c, _) = await load([Self.aboutURL: StubResponse(body: "# X")])
+        #expect(c.aboutBase?.absoluteString == Self.aboutURL)
+    }
+
+    @Test func pathBasedIsNotUnreachable() async throws {
+        let site = URL(string: "https://medium.com/@dave")!
+        let key = try #require(PersonKey(site: site))
+        let p = await PersonLoader(fetcher: StubFetcher([:], networkFailure: true)).load(key, site: site, knownFeed: nil)
+        #expect(!p.unreachable)
+    }
+
+    @Test func hostileFeedsFallToHost() async {
+        let known = URL(string: "https://dave.example/known.xml")!
+        for r in [StubResponse(status: 500, body: "boom"), StubResponse(body: "this is not a feed"),
+                  StubResponse(body: "<?xml version=\"1.0\"?><rss version=\"2.0\"><channel><title></title><item><guid>a</guid><title>A</title></item></channel></rss>")] {
+            let (p, _) = await load([known.absoluteString: r], knownFeed: known)
+            #expect(p.name == "dave.example")
+        }
+    }
+
+    @Test func networkDownDetails() async {
+        let known = URL(string: "https://dave.example/known.xml")!
+        let (p, stub) = await load([known.absoluteString: StubResponse(body: Self.rss)], knownFeed: known, network: true)
+        #expect(p.unreachable)
+        #expect(p.name == "dave.example")
+        #expect(p.files == [])
+        #expect(!stub.requested.contains(known))
+    }
+
+    @Test func headingKeepsTrailingHash() async {
+        let (a, _) = await load([Self.aboutURL: StubResponse(body: "# Learning C#")])
+        #expect(a.name == "Learning C#")
+        let (b, _) = await load([Self.aboutURL: StubResponse(body: "# F#")])
+        #expect(b.name == "F#")
+        let (c, _) = await load([Self.aboutURL: StubResponse(body: "# Closed ##")])
+        #expect(c.name == "Closed")
+    }
+
+    @Test func crlfAbout() async {
+        let (p, _) = await load([Self.aboutURL: StubResponse(body: "Intro\r\n\r\n# Heading Dave\r\nmore\r\n")])
+        #expect(p.name == "Heading Dave")
+    }
+
+    @Test func namesAreCleanedAndCapped() async {
+        let (a, _) = await load([Self.aboutURL: StubResponse(body: "---\ntitle: \"Dave\\n\\t  Winer\\u0007!\"\n---\nHi")])
+        #expect(a.name == "Dave Winer !")
+        let long = String(repeating: "x", count: 300)
+        let (b, _) = await load([Self.aboutURL: StubResponse(body: "# \(long)")])
+        #expect(b.name.count == 120)
+        #expect(b.name.hasSuffix("…"))
+    }
 }
