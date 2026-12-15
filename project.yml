@@ -14,7 +14,7 @@ packages:
     url: https://github.com/scinfu/SwiftSoup
     from: 2.7.0
   FactoryUpdates:                      # in-app updates for ad hoc builds (factory: swift/FactoryUpdates)
-    path: ../factory/swift/FactoryUpdates
+    path: .factory/swift/FactoryUpdates
 settings:
   base:
     DEVELOPMENT_TEAM: WS4GXJ44LJ
