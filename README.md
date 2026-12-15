@@ -53,8 +53,9 @@ swift test               # core tests
 
 Releasing is in [docs/release.md](docs/release.md). It needs iOS 26 and a recent Xcode.
 
-The app links the factory's `FactoryUpdates` package by relative path (`../factory/swift/FactoryUpdates` in
-`project.yml`), which offers newer ad hoc builds. To build without the factory checked out next to this repo,
+The app links the factory's `FactoryUpdates` package through `.factory` (`.factory/swift/FactoryUpdates` in
+`project.yml`), a gitignored link to the factory checkout that every `factory` command makes before it runs
+xcodegen. The package offers newer ad hoc builds. To build without the factory,
 remove the `.adHocUpdates` modifier (and its `import FactoryUpdates`) from `SocialReader/SocialReaderApp.swift`,
 and the `FactoryUpdates` package and dependency from `project.yml`.
 
